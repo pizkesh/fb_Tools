@@ -1,0 +1,123 @@
+name: Import fb_tools release
+
+# Detect via https://home.mengelke.de/fb_tools.md5. Numbered downloads may
+# still serve the last imported pair. Report that case and retry next run.
+#
+# The project page on www.mengelke.de carries the same block but answers
+# GitHub-hosted runner IPs with HTTP 403, so it is not used; home.mengelke.de
+# serves GitHub-hosted runners fine.
+#
+# Scheduled runs on public repositories are disabled by GitHub after 60 days of repo
+# inactivity; use "Run workflow" (workflow_dispatch) or any commit to re-enable them.
+#
+# Runs on a GitHub-hosted runner; the image ships git, gh, jq and python3.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would be imported"
+        type: boolean
+        default: false
+
+concurrency:
+  group: import-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history: the imported version comes from the commit subjects
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test release verification
+        run: python3 -m unittest discover -s tests
+
+      - name: Look for a new release
+        id: import
+        env:
+          BOT: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+        run: |
+          result="$RUNNER_TEMP/result.json"
+          python3 tools/import_release.py \
+            --json \
+            --branch 'import/v{version}' \
+            --committer "$BOT" \
+            ${{ inputs.dry_run && '--dry-run' || '' }} > "$result" || {
+            if [[ ! -s "$result" ]]; then
+              echo '{"status":"error","changed":false,"error":"Import failed. See job log."}' > "$result"
+            fi
+            exit 1
+          }
+          cat "$result"
+          if jq -e '.status == "pending"' "$result" > /dev/null; then
+            message=$(jq -r '"V\(.version) pending. Both downloads still match V\(.previous). Will retry next run."' "$result")
+            echo "::warning::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "changed=$(jq -r .changed "$RUNNER_TEMP/result.json")"
+            echo "branch=$(jq -r .branch "$RUNNER_TEMP/result.json")"
+            echo "version=$(jq -r .version "$RUNNER_TEMP/result.json")"
+            echo "date=$(jq -r .date "$RUNNER_TEMP/result.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Push branch and open pull request
+        if: steps.import.outputs.changed == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.import.outputs.branch }}
+          VERSION: ${{ steps.import.outputs.version }}
+          DATE: ${{ steps.import.outputs.date }}
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "::notice::$BRANCH already exists upstream - a pull request is probably open already"
+            exit 0
+          fi
+          git push --set-upstream origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "V$VERSION $DATE" \
+            --body "$(cat <<'BODY'
+          Automated import of the release published upstream.
+
+          **Merge this with "Rebase and merge".** A squash or merge commit would replace the
+          imported commit object and lose the reconstructed author (`Michael Engelke`) and the
+          author date (the upstream publication time), which is the whole point of this history.
+
+          ```sh
+          git fetch origin && git log origin/main -1 --format='%an %ad'   # after merging
+          ```
+
+          Files come from the per-version gzip archives on home.mengelke.de and are verified
+          against the md5 block in <https://home.mengelke.de/fb_tools.md5> before being committed.
+
+          `history.txt`, `fb_config.json`, `libs/` and `plugins/` are only inside `fb_tools.7z`,
+          whose attachment needs a browser session, so they stay at their previous release.
+          To refresh them, download the archive and run locally:
+
+          ```sh
+          python3 tools/import_release.py --package ~/Downloads/fb_tools.7z --branch import/v${{ steps.import.outputs.version }}
+          ```
+          BODY
+          )"
+
+      - name: Keep the import result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: result
+          path: ${{ runner.temp }}/result.json
+          if-no-files-found: ignore
+          retention-days: 7
