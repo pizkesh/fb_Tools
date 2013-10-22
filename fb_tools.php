@@ -1,5 +1,5 @@
 #!/usr/bin/php
-<?php $ver = "fb_tools 0.08 (c) 01.04.2013 by Michael Engelke <http://www.mengelke.de>";
+<?php $ver = "fb_tools 0.09 (c) 22.10.2013 by Michael Engelke <http://www.mengelke.de>";
 
 $cfg = array(
 	'host'	=> 'fritz.box',		// Fritz!Box-Addresse
@@ -190,7 +190,10 @@ function upnprequest($page,$ns,$rq,$exp=false) {
 }
 
 function getexternalip() {
- return upnprequest('/upnp/control/WANCommonIFC1','urn:schemas-upnp-org:service:WANIPConnection:1','GetExternalIPAddress','NewExternalIPAddress');
+ foreach(array('CommonIFC1','IPConn1') as $key)
+  if($var = upnprequest('/upnp/control/WAN'.$key,'urn:schemas-upnp-org:service:WANIPConnection:1','GetExternalIPAddress','NewExternalIPAddress'))
+   break;
+ return $var;
 }
 
 function forcetermination() {
@@ -221,7 +224,7 @@ function supportdaten($file,$sid=false) {
 function dial($dial,$port=false,$sid=false) {		// Wahlhilfe
  if(!$sid)
   $sid = $GLOBALS['cfg']['sid'];
- $dial = preg_replace('/[^\d*#]/','',$dial);
+ $dial = urlencode(preg_replace('/[^\d*#]/','',$dial));
  $port = ($port) ? preg_replace('/\D+/','',$port) : false;
  if($GLOBALS['cfg']['fiwa'] == 529) {
   if($port)
@@ -281,7 +284,7 @@ if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	// CLI-Modus
 
 # Parameter auswerten
  if($pset < $pmax and preg_match('/^
-	((?<i>(Info))
+	((?<i>(Info|i))
 	|(?<ss>(System)?Status|ss)
 	|(?<gip>GetIP|gip)
 	|(?<rc>ReConnect|rc)
@@ -355,6 +358,7 @@ if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	// CLI-Modus
      out("$self user:pass@fritz.box:port [Dial|d] [Rufnummer] <Telefon>\n\n"
 	."Beispiele:\n"
 	."$self password@fritz.box dial 0123456789 50\n"
+	."$self username:password@fritz.box dial \"#96*7*\"\n"
 	."$self 169.254.1.1 d -\n",1);
     echo out(dial($_SERVER['argv'][$pset++],(($pset < $pmax) ? $_SERVER['argv'][$pset++] : false)));
    }
