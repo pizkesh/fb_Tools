@@ -1,7 +1,10 @@
 #!/usr/bin/php
-<?php $ver = "fb_tools 0.10 (c) 07.01.2014 by Michael Engelke <http://www.mengelke.de>";
+<?php $ver = "fb_tools 0.11 (c) 17.02.2014 by Michael Engelke <http://www.mengelke.de>";
 
-$cfg = array(
+if($var = './fb_config.php' and file_exists($var)) // Config-Datei vorhanden?
+ include $var;				// Config-Datei laden
+if(!isset($cfg))			// $cfg schon gesetzt?
+ $cfg = array(
 	'host'	=> 'fritz.box',		// Fritz!Box-Addresse
 	'pass'	=> 'password',		// Fritz!Box Kennwort
 	'user'	=> false,		// Fritz!Box Username (Optional)
@@ -14,27 +17,17 @@ $cfg = array(
 //	'help'	=> false,		// Hilfe ausgeben
 //	'dbug'	=> false,		// Debuginfos ausgeben
 	'error' => array(),		// Fehlerlogs
-	'preset'=> array('std' => array('host' => '192.168.178.1', 'user' => false, 'pass' => false),
-			'zero' => array('host' => '169.254.1.1'),	# Keine IP vom DHCP
-	));
+	'preset'=> ((isset($preset)) ? $preset : array(
+		'std' => array(		'host' => '192.168.178.1'),	# Standart-IP
+		'notfall' => array(	'host' => '169.254.1.1'),	# ZeroConf-IP
+	)));
 
-function out($str,$die = false) {
- $var = $GLOBALS['cfg']['char'];
- if($var == 'oem')
+function out($str) {
+ if(($var = $GLOBALS['cfg']['char']) == 'oem')
   $str = strtr($str,array('ä' => chr(132), 'ö' => chr(148), 'ü' => chr(129), 'Ä' => chr(142), 'Ö' => chr(153), 'Ü' => chr(154), 'ß' => chr(225), "\n" => "\r\n"));
  elseif($var == 'utf8')
   $str = utf8_encode($str);
- if($die) {
-  if(@$GLOBALS['cfg']['dbug']) {
-   if($GLOBALS['cfg']['dbug'] === 9)			// Globals bei -d:9 ausgeben
-    $str .= out("Globals:\n".print_r($GLOBALS,true));
-   elseif($GLOBALS['cfg']['error'])			// Fehler bei -d ausgeben
-    $str .= out("Debug:\n".print_r($GLOBALS['cfg']['error'],true));
-  }
-  die($str);
- }
- else
-  return $str;
+ return $str;
 }
 function request($method,$page,$body=false,$head=array(),$port=false,$host=false) {
  global $cfg;
@@ -51,7 +44,7 @@ function request($method,$page,$body=false,$head=array(),$port=false,$host=false
   echo out("$host:$port ");
 
  if($fp = @fsockopen($host,$port,$errnr,$errstr,$cfg['tout'])) {	// Verbindung aufbauen
-//  if(is_array($body)) {					// Request-Daten vorbereiten
+//  if(is_array($body)) {				// Request-Daten vorbereiten
 //   foreach($body as $key => $var)
 //    $body[$key] = urlencode($key)."=".urlencode($var);
 //   $body = implode('&',$body);
@@ -63,11 +56,11 @@ function request($method,$page,$body=false,$head=array(),$port=false,$host=false
      $val = array('','');
      if(is_array($var))					// Unter-Header im Header
       foreach($var as $k => $v)
-       if($k == '')			// Content
+       if($k == '')					// Content
         $var = $v;
-       elseif($k == 'filename')		// Weitere Angaben im Header
+       elseif($k == 'filename')			// Weitere Angaben im Header
         $val[0] .= "; $k=\"$v\"";
-       else				// Sub-Header
+       else						// Sub-Header
         $val[1] = "$k: $v\r\n";
      $body[$key] = "$row\r\nContent-Disposition: form-data; name=\"$key\"$val[0]\r\n$val[1]\r\n$var\r\n";
     }
@@ -124,12 +117,12 @@ function request($method,$page,$body=false,$head=array(),$port=false,$host=false
 function getsockerror() {
  return ($var = end($GLOBALS['cfg']['error'])) ? "Fehler: $var[0] nicht gefunden!\n\n$var[2]\n" : false;
 }
-function response($xml,$pass) {				// Response berechnen
+function response($xml,$pass) {			// Response berechnen
  return (preg_match('!<Challenge>(\w+)</Challenge>!',$xml,$var)) ? "response=$var[1]-".md5(preg_replace('!.!',"\$0\x00","$var[1]-$pass")) : false;
 }
-function login($pass=false,$user=false) {		// In der Fritz!Box einloggen
+function login($pass=false,$user=false) {	// In der Fritz!Box einloggen
  global $cfg;
- foreach(array('user','pass') as $var)			// User & Pass setzen
+ foreach(array('user','pass') as $var)		// User & Pass setzen
   if(!$$var)
    $$var = $GLOBALS['cfg'][$var];
  $sid = false;
@@ -157,9 +150,8 @@ function login($pass=false,$user=false) {		// In der Fritz!Box einloggen
  return $cfg['sid'] = $sid;				// SID zurückgeben
 }
 function logout($sid) {
- $page = ($GLOBALS['cfg']['fiwa'] < 529) ? "/cgi-bin/webcm" : "/login_sid.lua";
- if(is_string($sid))					// Ausloggen
-  request('GET',$page,"security:command/logout=1&logout=1&sid=$sid");
+ if(is_string($sid) and $sid)			// Ausloggen
+  request('GET',(($GLOBALS['cfg']['fiwa'] < 529) ? "/cgi-bin/webcm" : "/login_sid.lua"),"security:command/logout=1&logout=1&sid=$sid");
 }
 function supportcode($str = false) {
  if(!$str and !$str = request('GET','/cgi-bin/system_status'))
@@ -230,14 +222,14 @@ function supportdaten($file,$sid=false) {
  else
   return "Keine Daten erhalten!";
 }
-function dial($dial,$port=false,$sid=false) {		// Wahlhilfe
+function dial($dial,$port=false,$sid=false) {	// Wahlhilfe
  if(!$sid)
   $sid = $GLOBALS['cfg']['sid'];
  $dial = urlencode(preg_replace('/[^\d*#]/','',$dial));
  $port = ($port) ? preg_replace('/\D+/','',$port) : false;
  if($GLOBALS['cfg']['fiwa'] == 529) {
   if($port)
-   request('POST',"/fon_num/dial_foonbook.lua","clicktodial=on&port=$port&btn_apply=&sid=$sid");
+   request('POST',"/fon_num/dial_fonbook.lua","clicktodial=on&port=$port&btn_apply=&sid=$sid");
   request('GET',"/fon_num/fonbook_list.lua",(($dial == '') ? "hangup=&orig_port=$port" : "dial=$dial")."&sid=$sid");
  }
  else
@@ -249,43 +241,33 @@ function cfgexport($file,$pass=false,$mode=false,$sid=false) {
  $body = array('ImportExportPassword' => $pass, 'ConfigExport' => false);
  if(!$sid and $GLOBALS['cfg']['sid'] !== true)
   $body = array_merge(array('sid' => $GLOBALS['cfg']['sid']),$body);
- if($data = request('POST-array','/cgi-bin/firmwarecfg',$body)) {
-  if($mode and preg_match_all('/^(\w+=\S+)$|^(\*{4}) (CFG|BIN)FILE:(\S+)\s(.*?)\2 END OF FILE \2$/sm',$data[1],$array)) {
-   foreach($array[3] as $key => $var) {
-    if($array[1][$key])
-     $array[0][$key] = $array[1][$key];
-    elseif($var == 'CFG') {
-     unset($array[0][$key]);
-     if(trim($data = stripcslashes($array[5][$key])))
-      savedata($array[4][$key],$data);
-    }
-    elseif($var == 'BIN') {
-     unset($array[0][$key]);
-     if(trim($data = pack('H*',strtr($array[5][$key],array("\n" => "")))))
-      savedata($array[4][$key],$data);
-    }
-   }
-   savedata('vars.txt',trim(implode("\n",$array[1])));
+ return ($data = request('POST-array','/cgi-bin/firmwarecfg',$body))
+	? (($mode)
+		? cfginfo($data[1],$mode)
+		: ((saverpdata($file,$data,"fritzbox.export"))
+			? true
+			: "$cfg[file] kann nicht geschrieben werden!"))
+	: "Keine Daten erhalten!";
+}
+function cfgcalcsum($data) {
+ if(preg_match_all('/^(\w+)=(\S+)\s*$|^(\*{4}) (CFG|BIN)FILE:(\S+)\s*(.*?)\3 END OF FILE \3\s*$/sm',$data,$array)) {
+  foreach($array[4] as $key => $var) {
+   if($array[1][$key])
+    $array[0][$key] = $array[1][$key].$array[2][$key]."\0";
+   elseif($var == 'CFG')
+    $array[0][$key] = $array[5][$key]."\0".stripcslashes(strtr(substr($array[6][$key],0,-1),array("\r" => "")));
+   elseif($var == 'BIN')
+    $array[0][$key] = $array[5][$key]."\0".pack('H*',preg_replace('/\W+/',"",$array[6][$key]));
   }
-  else
-   return (saverpdata($file,$data,"export.txt")) ? true : "$cfg[file] kann nicht geschrieben werden!";
+  $var = sprintf('%X',crc32(join('',$array[0])));
+  $key = '/(?<=^\*{4} END OF EXPORT )[A-Z\d]{8}(?= \*{4}\s*$)/m';
  }
- else
-  return "Keine Daten erhalten!";
+ return ($array and preg_match($key,$data,$array)) ? array($array[0],$var,preg_replace($key,$var,$data)) : false;
 }
 function cfgimport($file,$pass=false,$mode=false,$sid=false) {
  if($data = file_get_contents($file)) {
-  if($mode and preg_match_all('/^(\w+)=(\S+)$|^(\*{4}) (CFG|BIN)FILE:(\S+)\s(.*?)\3 END OF FILE \3$/sm',$data,$array)) {
-   foreach($array[4] as $key => $var) {
-    if($array[1][$key])
-     $array[0][$key] = $array[1][$key].$array[2][$key]."\0";
-    elseif($var == 'CFG')
-     $array[0][$key] = $array[5][$key]."\0".stripcslashes(substr($array[6][$key],0,-1));
-    elseif($var == 'BIN')
-     $array[0][$key] = $array[5][$key]."\0".pack('H*',strtr($array[6][$key],array("\n" => "")));
-   }
-   $data = preg_replace('/(?<=^\*{4} END OF EXPORT )[A-Z\d]{8}(?= \*{4}$)/m',sprintf('%X',crc32(join('',$array[0]))),$data);
-  }
+  if($mode and $var = cfgcalcsum($data))
+   $data = $var[2];   
   $body = array('ImportExportPassword' => $pass,
 	'ConfigImportFile' => array('filename' => $file, 'Content-Type' => 'application/octet-stream', '' => $data),
 	'apply' => false);
@@ -296,11 +278,57 @@ function cfgimport($file,$pass=false,$mode=false,$sid=false) {
  else
   return $data;
 }
+function cfginfo($data,$mode) {
+ if(preg_match_all('/^(?:
+	\*{4}\s(.*?)\sCONFIGURATION\sEXPORT		# Fritzbox-Modell
+	|(\w+=\S+)					# Variablen
+	)\s*$|^\*{4}\s(CFG|BIN)FILE:(\S+)\s*(.*?)\s*\*{4}\sEND\sOF\sFILE\s\*{4}\s*$/msx',$data,$array) and $array[1][0] and $data = cfgcalcsum($data)) {
+  $list = $val = $vars = array();
+  $mstr = $mlen = array(0,0);
+  foreach($array[3] as $key => $var)
+   if($var) {
+    $bin = ($array[3][$key] == 'CFG') ? strtr($array[5][$key],array("\r" => "", "\\\\" => "\\")) : pack('H*',preg_replace('/\W+/',"",$array[5][$key]));
+    $list[] = array($array[3][$key],$array[4][$key],number_format(strlen($bin),0,",","."));
+    if($mode === true)
+     savedata($array[4][$key],$bin);
+    unset($array[2][$key]);
+   }
+   elseif($array[2][$key] and preg_match('/^(\w+)=(.*)$/',$array[2][$key],$var))
+    $vars[$var[1]] = $var[2];
+   else
+    unset($array[2][$key]);
+  if(count($vars)) {
+   $bin = implode("\n",$array[2]);
+   $file = "vers.txt";
+   $list[] = array("VAR",$file,number_format(strlen($bin),0,",","."));
+   if($mode === true)
+    savedata($file,$bin);
+  }
+  foreach($list as $key => $var) {
+   $c = ($key < count($list)/2) ? 0 : 1;
+   $mstr[$c] = max($mstr[$c],strlen($var[1]));
+   $mlen[$c] = max($mlen[$c],strlen($var[2]));
+  }
+  for($a=0;$a<count($list);$a+=2)    
+   for($b=0;$b<=1;$b++) {
+    $c = ($a/2)+floor(1+count($list)/2)*$b;
+    if(isset($list[$c]) and $var=$list[$c])
+     $val[$a] .= $var[0].": ".str_pad($var[1],$mstr[$b]," ")." ".str_pad($var[2],$mlen[$b]," ",STR_PAD_LEFT)." Bytes   ";
+   }
+  $list = "\nModell:   {$array[1][0]}\n";
+  if(isset($vars['FirmwareVersion']))
+   $list .= "Firmware: $vars[FirmwareVersion]\n";
+  return $list."Checksum: $data[0] (".(($data[0] == $data[1]) ? "OK" : "Inkorrekt! - Korrekt: $data[1]").")\n\n"
+	.implode("\n",$val)."\n";
+ }
+ else
+  return false;
+}
 
 # Eigentlicher Programmstart
 
 if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	## CLI-Modus ##
- if(@ini_get('pcre.backtrack_limit') < 1000000) 		// Bug ab PHP 5 beheben (Für Große RegEx-Ergebnisse)
+ if(@ini_get('pcre.backtrack_limit') < 1000000) 	// Bug ab PHP 5 beheben (Für Große RegEx-Ergebnisse)
   @ini_set('pcre.backtrack_limit',1000000);
  if(!$script = realpath($_SERVER['argv'][0]))
   $script = realpath($_SERVER['argv'][0].".bat");
@@ -312,9 +340,9 @@ if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	## CLI-Modus ##
 	(?:([^@]+)@)?
 	([\w.-]+\.[\w.-]+|\[[a-f\d:]+\]|'.strtr(preg_quote(implode("\t",array_keys($cfg['preset']))),"\t",'|').')
 	(?::(\d{1,5}))?
-		$/ix',$_SERVER['argv'][$pset],$array)) {	// Fritz!Box Anmeldedaten holen
+		$/ix',$_SERVER['argv'][$pset],$array)) {// Fritz!Box Anmeldedaten holen
   $cfg['host'] = $array[3];
-  if(isset($cfg['preset'][$array[3]]))				// Voreingestellte Fritz!Boxen Erkennen und eintragen
+  if(isset($cfg['preset'][$array[3]]))			// Voreingestellte Fritz!Boxen Erkennen und eintragen
    foreach($cfg['preset'][$array[3]] as $key => $var)
     $cfg[$key] = $var;
   if(@$array[1])
@@ -325,7 +353,7 @@ if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	## CLI-Modus ##
    $cfg['port'] = $array[4];
   $pset++;
  }
- unset($cfg['preset']);						// Preset-Daten werden nicht mehr benötigt!
+ unset($cfg['preset']);					// Preset-Daten werden nicht mehr benötigt!
 
 # Char ermitteln
  if($cfg['char'] == 'auto') {
@@ -359,19 +387,22 @@ if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	## CLI-Modus ##
 # Parameter auswerten
  if($pset < $pmax and preg_match('/^
 	((?<bi>BoxInfo|bi)
-	|(?<gip>GetIP|gip)
-	|(?<i>(Info|i))
+	|(?<d>Dial|d)
+	|(?<gip>G(et)?IP)
+	|(?<i>I(nfo)?)
+	|(?<k>K(onfig)?)
 	|(?<rc>ReConnect|rc)
-	|(?<ss>(System)?Status|ss)
-	)$/ix',$_SERVER['argv'][$pset],$val)) {		## Modes ohne Login ##
+	|(?<sd>SupportDaten|sd)
+	|(?<ss>(System)?S(tatu)?s)
+	)$/ix',$_SERVER['argv'][$pset],$val)) {		## Modes mit und ohne Login ##
   $pset++;
   if(@$val['bi']) {					// Jason Boxinfo
    if(@$cfg['help'])
-    out("$self fritz.box:port [BoxInfo|bi]\n\n"
+    echo out("$self fritz.box:port [BoxInfo|bi]\n\n"
 	."Beispiele:\n"
 	."$self boxinfo\n"
-	."$self 169.254.1.1 bi\n",1);
-   if($data = request('GET','/jason_boxinfo.xml') and preg_match_all('!<j:(\w+)>([^<>]+)</j:\1>!m',$data,$array)) {
+	."$self 169.254.1.1 bi\n");
+   elseif($data = request('GET','/jason_boxinfo.xml') and preg_match_all('!<j:(\w+)>([^<>]+)</j:\1>!m',$data,$array)) {
     $jason = array(
 	'Name'		=> array('Modell',false),
 	'HW'		=> array('Hardware-Version',false),
@@ -388,134 +419,153 @@ if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	## CLI-Modus ##
      $array[0][$key] = str_pad(((isset($jason[$var])) ? $jason[$var][0] : $var)." ",20,'.')." ".((isset($jason[$var]) and $jason[$var][1])
 	? preg_replace(preg_replace('/^((.).+?(?<!\\\\)\2).*\2(\w*)$/','$1$3',$jason[$var][1]),
 	preg_replace('/^(.).+?(?<!\\\\)\1(.*)\1\w*$/','$2',$jason[$var][1]),$array[2][$key]) : $array[2][$key]);
-    out("\nBoxinfo:\n".implode("\n",$array[0])."\n",1);
+    echo out("\nBoxinfo:\n".implode("\n",$array[0])."\n");
    }
    else
-    out("Keine Informationen erhalten\n",1);
+    echo out("Keine Informationen erhalten\n");
   }
   elseif(@$val['gip']) {				// Get Extern IP
    if(@$cfg['help'])
-    out("$self fritz.box:port [GetIP|gip]\n\n"
+    echo out("$self fritz.box:port [GetIP|gip]\n\n"
 	."Beispiele:\n"
 	."$self getip\n"
-	."$self 169.254.1.1 gip\n",1);
-   if($var = getexternalip())
-    out("IPv4: $var\n",1);
+	."$self 169.254.1.1 gip\n");
+   elseif($var = getexternalip())
+    echo out("IPv4: $var\n");
    elseif($var = getsockerror())
-    out($var,1);
+    echo out($var);
    else
-    out("Keine Externe IP-Adresse verfügbar\n",1);
+    echo out("Keine Externe IP-Adresse verfügbar\n");
   }
   elseif(@$val['i']) {					// Info
    if(@$cfg['help'])
-    out("$self [Info|i]\n\n"
+    echo out("$self [Info|i]\n\n"
 	."Beispiel:\n"
 	."$self info\n"
-	."$self i -d\n",1);
-   if(@$cfg['dbug']) {
+	."$self i -d\n");
+   elseif(@$cfg['dbug'])
     phpinfo();
-    exit;
-   }
    else
-    out("$ver\n".php_uname()."\nPHP ".phpversion()."/".php_sapi_name()."\n\nFile: $script\nMD5:  ".md5_file($script)."\nSHA1: ".sha1_file($script)."\n",1);
+    echo out("$ver\n".php_uname()."\nPHP ".phpversion()."/".php_sapi_name()."\n\nFile: $script\nMD5:  ".md5_file($script)."\nSHA1: ".sha1_file($script)."\n");
   }
   elseif(@$val['rc']) {					// ReConnect
    if(@$cfg['help'])
-    out("$self fritz.box:port [ReConnect|rc]\n\n"
+    echo out("$self fritz.box:port [ReConnect|rc]\n\n"
 	."Beispiele:\n"
 	."$self reconnect\n"
-	."$self 169.254.1.1 rc\n",1);
-   out(($var = forcetermination()) ? "Ok\n" : getsockerror(),1);
+	."$self 169.254.1.1 rc\n");
+   else
+    echo out(($var = forcetermination()) ? "Ok\n" : getsockerror(),1);
   } 
   elseif(@$val['ss']) {					// SystemStatus
    if(@$cfg['help'])
-    out("$self fritz.box:port [SystemStatus|Status|ss] <supportcode>\n\n"
+    echo out("$self fritz.box:port [SystemStatus|Status|ss] <supportcode>\n\n"
 	."Beispiele:\n"
 	."$self systemstatus\n"
 	."$self 169.254.1.1 status\n"
-	."$self ss \"FRITZ!Box Fon WLAN 7390-B-010203-040506-000000-000000-147902-840522-22574-avm-de\"\n",1);
-   $code = ($pset < $pmax) ? $_SERVER['argv'][$pset] : false;
-   out(supportcode($code),1);
+	."$self ss \"FRITZ!Box Fon WLAN 7390-B-010203-040506-000000-000000-147902-840522-22574-avm-de\"\n");
+   else
+    echo out(supportcode(($pset < $pmax) ? $_SERVER['argv'][$pset] : false));
   }
- }
- elseif($pset < $pmax and preg_match('/^
-	((?<c>Config|c)
-	|(?<d>Dial|d)
-	|(?<sd>SupportDaten|sd)
-	)$/ix',$_SERVER['argv'][$pset],$val)) {		## Modes mit Login ##
-  $pset++;
-  if(@$cfg['help'] or $sid = $cfg['sid'] = login()) {	## Login ERFOLGREICH ##
-   if(@$val['c']) {					// Config
-    if(@$cfg['help'] or $pset == $pmax)
-     out("$self user:pass@fritz.box:port [Config|c] [Funktion] <Datei> <Kennwort>\n\n"
+  elseif(@$val['k']) {					// Konfig
+   if(@$cfg['help'] or $pset == $pmax)
+    echo out("$self user:pass@fritz.box:port [Konfig|k] [Funktion] <Datei> <Kennwort>\n\n"
 	."Funktionen:\n"
 	."ExPort         <Datei>  <Kennwort> - Konfig exportieren\n"
-	."ExTrakt        <Ordner> <Kennwort> - Konfig entpackt exportieren\n"
-	."Import         [Datei]  <Kennwort> - Konfig importieren\n"
-	."Import-CalcSum [Datei]  <Kennwort> - Veränderte Konfig importieren\n\n"
+	."ExTrakt        <Ordner> <Kennwort> - Konfig entpackt anzeigen/exportieren\n"
+	."File           [Datei]  <Ordner>   - Konfig-Infos aus Datei ausgeben\n"
+	."ImPort         [Datei]  <Kennwort> - Konfig importieren\n"
+	."ImPort-CalcSum [Datei]  <Kennwort> - Veränderte Konfig importieren\n\n"
 	."Beispiele:\n"
-	."$self config export\n"
-	."$self password@fritz.box config extrakt\n"
-	."$self username:password@fritz.box config import \"fritzbox.export\"\n"
-	."$self 169.254.1.1 c ics \"FRITZ.Box Fon WLAN 6360 85.04.86_01.01.00_0100.export\"\n",1);
-    if(preg_match('/^(i(?:mport)?(cs|-calcsum)?|e(p|xport)|(et|(?:extra[ck]t))?)$/i',$_SERVER['argv'][$pset++],$mode)) {
-     $file = ($pset < $pmax) ? $_SERVER['argv'][$pset++] : false;
-     $pass = ($pset < $pmax) ? $_SERVER['argv'][$pset++] : false;
-     if($mode[3] or $mode[4]) {				// Export & Extrakt
-      if(is_dir($file)) {	// Current-Dir setzen
-       chdir($file);
-       $file = false;
+	."$self password@fritz.box konfig export\n"
+	."$self fritz.box konfig extrakt\n"
+	."$self konfig fileinfo fritzbox.export\n"
+	."$self username:password@fritz.box konfig import \"fritzbox.export\"\n"
+	."$self 169.254.1.1 k ipcs \"FRITZ.Box Fon WLAN 6360 85.04.86_01.01.00_0100.export\"\n");
+   elseif(preg_match('/^(			# 1:Alle
+	|i(p|mport)(cs|-calcsum)?	# 2:Import 3:calcsum
+	|e(p|xport)			# 4:Export
+	|(et|(?:extra[ck]t))?		# 5:Extrakt
+	|(f(?:ile)?)			# 6:File
+		)$/ix',$_SERVER['argv'][$pset++],$mode)) {
+    $file = ($pset < $pmax) ? $_SERVER['argv'][$pset++] : false;
+    $pass = ($pset < $pmax) ? $_SERVER['argv'][$pset++] : false;
+    if(($mode[2] or $mode[4] or $mode[5])) {
+     if($sid = $cfg['sid'] = login()) {
+      if($mode[4] or $mode[5]) {			// Export & Extrakt
+       if(is_dir($file)) {	// Current-Dir setzen
+        chdir($file);
+        $file = false;
+        $mode[5] = true;
+       }
+       echo out(cfgexport($file,$pass,$mode[5]));
       }
-      cfgexport($file,$pass,$mode[4]);
+      elseif($mode[2] and $file and is_file($file))
+       cfgimport($file,$pass,$mode[3]);
+      else
+       echo out("$file kann nicht geöffnet werden!");
+      logout($sid);
      }
-     elseif($file and is_file($file))
-      cfgimport($file,$pass,$mode[2]);
      else
-      echo out("$file kann nicht geöffnet werden!",1);
-     }
+      echo out("Login fehlgeschlagen");
+    }
+    elseif($mode[6] and is_file($file) and $data = file_get_contents($file)) {
+     if($pass and is_dir($pass))
+      chdir($pass);
+     echo out(($data = cfginfo($data,$pass)) ? $data : "Keine Konfig Export-Datei angegeben");
+    }
     else
-     echo out("Unbekannter Funktionsangabe",1);
+     echo out("Parameter-Ressourcen nicht gefunden");
    }
-   elseif(@$val['d']) {					// Dial
-    if(@$cfg['help'] or $pset == $pmax)
-     out("$self user:pass@fritz.box:port [Dial|d] [Rufnummer] <Telefon>\n\n"
+   else
+    echo out("Unbekannter Funktionsangabe");
+  }
+  elseif(@$val['d']) {					// Dial
+   if(@$cfg['help'] or $pset == $pmax)
+    echo out("$self user:pass@fritz.box:port [Dial|d] [Rufnummer] <Telefon>\n\n"
 	."Beispiele:\n"
 	."$self password@fritz.box dial 0123456789 50\n"
 	."$self username:password@fritz.box dial \"#96*7*\"\n"
-	."$self 169.254.1.1 d -\n",1);
+	."$self 169.254.1.1 d -\n");
+   elseif($sid = $cfg['sid'] = login()) {
     echo out(dial($_SERVER['argv'][$pset++],(($pset < $pmax) ? $_SERVER['argv'][$pset++] : false)));
+    logout($sid);
    }
-   elseif(@$val['sd']) {				// Supportdaten
-    if(@$cfg['help'])
-     out("$self user:pass@fritz.box:port [SupportDaten|sd] <filename>\n\n"
+   else
+    echo out("Login fehlgeschlagen!");
+  }
+  elseif(@$val['sd']) {					// Supportdaten
+   if(@$cfg['help'])
+    echo out("$self user:pass@fritz.box:port [SupportDaten|sd] <filename>\n\n"
 	."Beispiele:\n"
 	."$self password@fritz.box supportdaten support.txt\n"
-	."$self 169.254.1.1 sd\n",1);
+	."$self 169.254.1.1 sd\n");
+   elseif($sid = $cfg['sid'] = login()) {
     $text = supportdaten(($pset < $pmax) ? $_SERVER['argv'][$pset] : false);
     if($text !== true)
      echo out($text);
+    logout($sid);
    }
-   logout($sid);					## LOGOUT ##
+   else
+    echo out("Login fehlgeschlagen!");
   }
-  else
-   out("Login fehlgeschlagen!\n",1);
  }
  elseif(@$cfg['dbug'] and $cfg['dbug'] < 2)		// DEBUG0: $cfg ausgeben
-  out(print_r($cfg,true),1);
+  echo out(print_r($cfg,true));
  else
-  out("$self user:pass@fritz.box:port [mode] <mode-parameter> ... <option>\n".((@$cfg['help']) ? <<<eof
+  echo out("$self user:pass@fritz.box:port [mode] <mode-parameter> ... <option>\n".((@$cfg['help']) ? <<<eof
 \nModes:
-BoxInfo      - Modell, Firmware-Version und Seriennummer ausgeben
-Config       - Einstellungen Ex/Importieren(2)
+BoxInfo      - Modell, Firmware-Version und MAC-Adresse ausgeben
 Dial         - Rufnummer wählen(2)
 GetIP        - Aktuelle externe IPv4-Adresse ausgeben(1)
 Info         - FB-Tools Version, PHP Version, MD5/SHA1 Checksum 
+Konfig       - Einstellungen Ex/Importieren(2)(3)
 ReConnect    - Neueinwahl ins Internet(1)
 SupportDaten - AVM-Supportdaten Speichern(2)
-SystemStatus - Modell, Version, Laufzeiten, Neustarts und Status ausgeben
+SystemStatus - Modell, Version, Laufzeiten, Neustarts und Status ausgeben(3)
 
 (1) Aktiviertes UPnP erforderlich / (2) Anmeldung mit Logindaten erforderlich
-[ ] Pflicht / < > Optional
+(3) Teilweise ohne Fritz!Box nutzbar / [ ] Pflicht / < > Optional
 
 Optionen:
 -b:<Bytes>         - Buffergröße ($cfg[sbuf])
@@ -524,7 +574,14 @@ Optionen:
 -h                 - Hilfe
 -t:<Sekunden>      - TCP/IP Timeout ($cfg[tout])\n
 eof
-: "\nWeitere Hilfe bekommen Sie mit der -h Option\n"),1);
+: "\nWeitere Hilfe bekommen Sie mit der -h Option\n"));
+
+ if(@$GLOBALS['cfg']['dbug']) {				// Debuginfos ausgeben
+  if($GLOBALS['cfg']['dbug'] === 9)			// Globals bei -d:9 ausgeben
+   echo out("Globals:\n".print_r($GLOBALS,true));
+  elseif($GLOBALS['cfg']['error'])			// Fehler bei -d ausgeben
+   echo out("Debug:\n".print_r($GLOBALS['cfg']['error'],true));
+ }
 }
 
 ?>
