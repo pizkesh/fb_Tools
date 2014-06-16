@@ -1,5 +1,5 @@
 #!/usr/bin/php
-<?php $ver = "fb_tools 0.11 (c) 17.02.2014 by Michael Engelke <http://www.mengelke.de>";
+<?php $ver = "fb_tools 0.12 (c) 16.06.2014 by Michael Engelke <http://www.mengelke.de>";
 
 if($var = './fb_config.php' and file_exists($var)) // Config-Datei vorhanden?
  include $var;				// Config-Datei laden
@@ -86,7 +86,7 @@ function request($method,$page,$body=false,$head=array(),$port=false,$host=false
   if(!isset($head['connection']))			// Connection zum Header hinzufügen
    $head['connection'] = "Closed";
   foreach($head as $key => $var)			// Header vorbeireiten
-   $head[$key] = preg_replace('/(?<=^|\W)\w/e','strtoupper("$0")',strtolower($key)).": $var";
+   $head[$key] = preg_replace_callback('/(?<=^|\W)\w/','prcb_stu',strtolower($key)).": $var";
   $head = "HTTP/1.1\r\n".implode("\r\n",$head)."\r\n";
   if(@$cfg['dbug'] > 2)
    echo out("$method $page ".((@$cfg['dbug'] > 3) ? $head : "")."$body\n\n");
@@ -101,7 +101,7 @@ function request($method,$page,$body=false,$head=array(),$port=false,$host=false
     $fp = array($array[1]);
     if(count($array) > 0 and preg_match_all('/^([^\s:]+):\s*(.*)\s*$/m',$array[2],$array[0]))
      foreach($array[0][2] as $key => $var)
-      $fp[preg_replace('/(?<=^|\W)\w/e','strtoupper("$0")',$array[0][1][$key])] = $var;
+      $fp[preg_replace_callback('/(?<=^|\W)\w/','prcb_stu',$array[0][1][$key])] = $var;
     $fp[1] = $array[3];
    }
    else
@@ -113,6 +113,9 @@ function request($method,$page,$body=false,$head=array(),$port=false,$host=false
  if(@$cfg['dbug'] > 4)
   echo out(print_r($rp,true)."\n");
  return $fp;
+}
+function prcb_stu($x) {				// PREG_Replace_Callback Uppercase
+ return strtoupper($x[0]);
 }
 function getsockerror() {
  return ($var = end($GLOBALS['cfg']['error'])) ? "Fehler: $var[0] nicht gefunden!\n\n$var[2]\n" : false;
@@ -188,14 +191,14 @@ function upnprequest($page,$ns,$rq,$exp=false) {
 	."</s:Envelope>"),array('content-type' => 'text/xml; charset="utf-8"','soapaction' =>  "\"$ns#$rq\""),$GLOBALS['cfg']['upnp']);
  return ($exp) ? ((preg_match("/<$exp>(.*?)<\/$exp>/",$rp,$var)) ? $var[1] : false) : $rp;
 }
+function getupnppath($urn) {
+ return ($rp = request('GET','/igddesc.xml',false,array(),$GLOBALS['cfg']['upnp']) and preg_match("!<(service)>.*?<(serviceType)>(urn:[^<>]*".$urn."[^<>]*)</\\2>.*?<(controlURL)>(/[^<>]+)</\\4>.*?</\\1>!s",$rp,$var)) ? array($var[3],$var[5]) : false;
+}
 function getexternalip() {
- foreach(array('CommonIFC1','IPConn1') as $key)
-  if($var = upnprequest('/upnp/control/WAN'.$key,'urn:schemas-upnp-org:service:WANIPConnection:1','GetExternalIPAddress','NewExternalIPAddress'))
-   break;
- return $var;
+ return ($val = getupnppath('WANIPConnection') and $var = upnprequest($val[1],$val[0],'GetExternalIPAddress','NewExternalIPAddress')) ? $var : false;
 }
 function forcetermination() {
- return upnprequest('/upnp/control/WANIPConn1','urn:schemas-upnp-org:service:WANIPConnection:1','ForceTermination');
+ return ($val = getupnppath('WANIPConnection') and $var = upnprequest($val[1],$val[0],'ForceTermination','NewExternalIPAddress')) ? $var : false;
 }
 function savedata($file,$data) {
  if($fp = fopen($file,'w')) {
@@ -250,7 +253,7 @@ function cfgexport($file,$pass=false,$mode=false,$sid=false) {
 	: "Keine Daten erhalten!";
 }
 function cfgcalcsum($data) {
- if(preg_match_all('/^(\w+)=(\S+)\s*$|^(\*{4}) (CFG|BIN)FILE:(\S+)\s*(.*?)\3 END OF FILE \3\s*$/sm',$data,$array)) {
+ if(preg_match_all('/^(\w+)=(\S+)\s*$|^(\*{4}) (?:CRYPTED)?(CFG|BIN)FILE:(\S+)\s*(.*?)\3 END OF FILE \3\s*$/sm',$data,$array)) {
   foreach($array[4] as $key => $var) {
    if($array[1][$key])
     $array[0][$key] = $array[1][$key].$array[2][$key]."\0";
@@ -282,14 +285,17 @@ function cfginfo($data,$mode) {
  if(preg_match_all('/^(?:
 	\*{4}\s(.*?)\sCONFIGURATION\sEXPORT		# Fritzbox-Modell
 	|(\w+=\S+)					# Variablen
-	)\s*$|^\*{4}\s(CFG|BIN)FILE:(\S+)\s*(.*?)\s*\*{4}\sEND\sOF\sFILE\s\*{4}\s*$/msx',$data,$array) and $array[1][0] and $data = cfgcalcsum($data)) {
+	)\s*$|^\*{4}\s(?:CRYPTED)?(CFG|BIN)FILE:(\S+)\s*(.*?)\s*\*{4}\sEND\sOF\sFILE\s\*{4}\s*$/msx',$data,$array) and $array[1][0] and $data = cfgcalcsum($data)) {
   $list = $val = $vars = array();
   $mstr = $mlen = array(0,0);
+
+// print_r($array);
+
   foreach($array[3] as $key => $var)
    if($var) {
     $bin = ($array[3][$key] == 'CFG') ? strtr($array[5][$key],array("\r" => "", "\\\\" => "\\")) : pack('H*',preg_replace('/\W+/',"",$array[5][$key]));
     $list[] = array($array[3][$key],$array[4][$key],number_format(strlen($bin),0,",","."));
-    if($mode === true)
+    if($mode)
      savedata($array[4][$key],$bin);
     unset($array[2][$key]);
    }
@@ -301,7 +307,7 @@ function cfginfo($data,$mode) {
    $bin = implode("\n",$array[2]);
    $file = "vers.txt";
    $list[] = array("VAR",$file,number_format(strlen($bin),0,",","."));
-   if($mode === true)
+   if($mode)
     savedata($file,$bin);
   }
   foreach($list as $key => $var) {
@@ -479,7 +485,7 @@ if(isset($_SERVER['argv']) and count($_SERVER['argv']) > 0) {	## CLI-Modus ##
 	."Beispiele:\n"
 	."$self password@fritz.box konfig export\n"
 	."$self fritz.box konfig extrakt\n"
-	."$self konfig fileinfo fritzbox.export\n"
+	."$self konfig file fritzbox.export\n"
 	."$self username:password@fritz.box konfig import \"fritzbox.export\"\n"
 	."$self 169.254.1.1 k ipcs \"FRITZ.Box Fon WLAN 6360 85.04.86_01.01.00_0100.export\"\n");
    elseif(preg_match('/^(			# 1:Alle
