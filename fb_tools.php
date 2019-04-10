@@ -1,5 +1,5 @@
 #!/usr/bin/php
-<?php $ver = "fb_tools 0.23 (c) 01.04.2019 by Michael Engelke <http://www.mengelke.de/.dg>";	#(charset=iso-8859-1 / tabs=8 / lines=lf / lang=de)
+<?php $ver = "fb_tools 0.24 (c) 10.04.2019 by Michael Engelke <http://www.mengelke.de/.dg>";	#(charset=iso-8859-1 / tabs=8 / lines=lf / lang=de)
 /*	This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by
 	the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -139,6 +139,17 @@ function file_contents($file,$data=false) {		// (Gepackte) Datei lesen/schreiben
   return $data;
  }
  return false;
+}
+function g10b($path,$pat='*') {				// Glob-Brace das zur Abwechslung Funktioniert
+ if(is_array($path)) {
+  $list = array();
+  $path = array_unique($path);
+  foreach($path as $var)
+   $list = array_merge($list,glob("$var/$pat"));
+  return array_unique($list);
+ }
+ else
+  return glob("$path/$pat");
 }
 function ifset(&$x,$y=false) {				// Variabeln prüfen und Optional vergleichen (var,test)
  return (isset($x) and ($x or $x != '')) ? (($y and is_string($x) and $y{0} == '/' and preg_match($y,$x,$z)) ? $z : (($y) ? ((is_array($x)) ? (($y{0} == '/') ? preg_grep($y,$x) : array_search($y,$x)) : $x == $y) : ((is_array($x)) ? count($x) : !$y))) : false;
@@ -784,11 +795,18 @@ function supportdata($file=false,$tm=false,$sid=0) {	// Supportdaten anfordern
  $array = array();
  if(!is_bool($sid))
   $array['sid'] = $sid;
- if($tm !== false and $GLOBALS['cfg']['fiwa'] >= 650) {	// Telemetrie ab OS6.5 aktivieren
-  dbug("Telemetrie wird ".(($tm) ? '' : 'de') ."aktiviert");
-  request('POST','/data.lua',"xhr=1&sid=$sid&lang=de&no_sidrenew=".(($tm) ? '&supportdata_enhanced=on' : '')."&support_plus=&oldpage=/support.lua");
+ $mode = 'SupportData';
+ if($tm !== false) {
+  if($GLOBALS['cfg']['fiwa'] < 680 and $GLOBALS['cfg']['fiwa'] >= 650) {	// Telemetrie ab OS6.5 aktivieren
+   dbug("Telemetrie wird ".(($tm) ? '' : 'de') ."aktiviert");
+   request('POST','/data.lua',"xhr=1&sid=$sid&lang=de&no_sidrenew=".(($tm) ? '&supportdata_enhanced=on' : '')."&support_plus=&oldpage=/support.lua");
+  }
+  elseif($GLOBALS['cfg']['fiwa'] >= 680 and !$tm) {
+   dbug("Aktiviere Telemetrie");
+   $mode .= 'Enhanced';
+  }
  }
- $array['SupportData'] = '';
+ $array[$mode] = '';
  $data = ($file) ? (bool)request("POST-save:$file",'/cgi-bin/firmwarecfg',$array) : request("POST-array",'/cgi-bin/firmwarecfg',$array);
  return ($data) ? $data : errmsg('request',__FUNCTION__);
 }
@@ -858,7 +876,7 @@ function dial($dial,$port=false,$sid=0) {		// Wahlhilfe
    request('POST',"/fon_num/dial_fonbook.lua","clicktodial=on&port=$port&btn_apply=$sid");
   }
   dbug("Dial: ".(($rdial) ? "Wähle $dial" : "Auflegen"));
-  request('GET',"/fon_num/fonbook_list.lua",(($rdial == '') ? "hangup=&orig_port=$port" : "dial=$rdial").$sid);
+  request((($GLOBALS['cfg']['fiwa'] >= 710) ? 'POST' : 'GET'),"/fon_num/fonbook_list.lua",(($rdial == '') ? "hangup=&orig_port=$port" : "dial=$rdial").$sid);
  }
  else {
   request('POST',"/cgi-bin/webcm","telcfg:settings/UseClickToDial=1"
@@ -1024,7 +1042,7 @@ function cfgmake($dir,$mode='',$file=false) {		// Konfiguration wieder zusammens
 }
 function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
  global $cfg;
- if(is_array($pass) and substr($copy = $data,0,4) == '$$$$') {			// Fritz Decrypt
+ if(is_array($pass) and substr($copy = $data,0,4) == '$$$$') {	// Fritz Decrypt
   for($base = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456', $bits = log(strlen($base),2), $a=$b=$c=0, $d=""; $a < strlen($data); )	// Unbase32
    if(($e = strpos($base,$data{$a++})) !== false)
     for($c = ($c << $bits) + $e, $b += $bits; $b >= 8; $c %= 1 << $b)
@@ -1108,6 +1126,7 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
  }
  elseif(!$data) {								// AES init
   $ext = array();
+  $dir = dirname($GLOBALS['script']);
   foreach(array(
 	'openssl' =>	array('ext' => 1, 'min' => 5.4, 'func'	=> 'openssl_decrypt',	'glob' => '*openssl.*',	'preg' => '/\b(php_)?openssl\.(so|dll)/i'),
 	'mcrypt' =>	array('ext' => 1, 		'func'	=> 'mcrypt_decrypt',	'glob' => '*mcrypt.*',	'preg' => '/\b(php_)?mcrypt\.(so|dll)/i'),
@@ -1122,8 +1141,7 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
 	or @ini_get('enable_dl') and (defined('PHP_BINARY') and $val = glob(dirname(PHP_BINARY)."/$var[glob]")
 	or $cfg['php'][5] and $val = glob(dirname($cfg['php'][5])."/$var[glob]") or $val = glob(realpath(@ini_get('extension_dir'))."/$var[glob]"))))
 	or (isset($var['php']) and ((isset($var['func']) and $val = function_exists($var['func']) or isset($var['obj']) and $val = class_exists($var['obj']))
-	or $val = glob("{.,$cfg[libs],".dirname($GLOBALS['script']).",".dirname($GLOBALS['script'])."/$cfg[libs]}/$var[glob]",GLOB_BRACE))))
-	and (!isset($var['preg']) or $val = ifset($val,$var['preg']))) {
+	or $val = g10b(explode('|',".|$cfg[libs]|$dir|$dir/$cfg[libs]"),$var['glob'])))) and (!isset($var['preg']) or $val = ifset($val,$var['preg']))) {
     if(is_array($val)) {
      $val = array_values($val);
      if(isset($var['ext'])) {
@@ -2076,11 +2094,11 @@ $self 169.254.1.1 sd -pw:geheim" : ""));
    elseif($sid = (ifset($cfg['bsid'])) ? $cfg['bsid'] : login()) {
     $file = ($pset < $pmax) ? $argv[$pset++] : false;
     $et = ($pset < $pmax and ifset($argv[$pset],'/^(ExTrakt|et)$/i')) ? $pset++ : false;
-    $tm = ($pset < $pmax and $var = ifset($argv[$pset],'/^(Telemetrie|tm)([:=-]a((n)|us))$/i')) ? ((ifset($var[4])) ? $pset++ : 0) : false;
+    $tm = ($pset < $pmax and $var = ifset($argv[$pset],'/^(Telemetrie|tm)([:=-]a((n)|(us)))?$/i')) ? ((ifset($var[4]) or !ifset($var[5])) ? $pset++ : 0) : false;
     $mode = ($file and preg_match($cfg['ptar'],$file,$var)) ? ((ifset($var[1])) ? 2 : 1) : 0;
     if(!$mode and $et and $file and makedir($file))	// Neues Verzeichniss erstellen
      $file = './';
-    if($et and $cfg['fiwa'] >= 630) {		// Extrakt
+    if($et and $cfg['fiwa'] >= 630) {			// Extrakt
      dbug("Hole Support-Daten zum extrahieren");
      if($data = supportdata(0,$tm) and $text = supportdataextrakt($data[1],$mode,$file))
       out("\n$text\n");
@@ -2119,15 +2137,20 @@ $self fritz.box logout -s:0123456789abcdef" : ""));
    }
   }
   elseif(ifset($val['pi'])) {				// Plugin
-   if($pset < $pmax and $var = preg_array('/'.preg_quote($plug = $argv[$pset++],'/').'/i',glob('{'."fbtp_*.php,$cfg[fbtp]/fbtp_*.php}",GLOB_BRACE)))
+   $vas = preg_replace(array('/\\\\/','/\/$/'),array('/',''),dirname($script));
+   $plug = ($pset < $pmax) ? $argv[$pset++] : false;
+   if($plug and file_exists($plug) and is_file($plug))
+    include $plug;
+   elseif($plug and $var = preg_array('/'.preg_quote($plug,'/').'/i',g10b(explode("|",".|$cfg[fbtp]|$vas|$vas/$cfg[fbtp]"),"fbtp_*.php")))
     include $var;
    else {
-    $vas = preg_replace(array('/\\/','/\/$/'),array('/',''),dirname($script));
-    $dir = str_replace('\\','/',($pset < $pmax and file_exists($argv[$pset]) and is_dir($argv[$pset])) ? preg_replace('![\\\\/]+$!','',$argv[$pset]) : ".");
-    if($array = glob("{.,$vas,$vas/$cfg[fbtp],$dir,$dir/$cfg[fbtp]}/fbtp_*.php",GLOB_BRACE)) {
+    if($array = g10b(explode("|",".|$cfg[fbtp]|$vas|$vas/$cfg[fbtp]|"
+	.(str_replace('\\','/',(file_exists($plug) and is_dir($plug)) ? preg_replace('![\\\\/]+$!','',$plug) : "."))),"fbtp_*.php")) {
      $plugins = array();
      foreach($array as $var)
-      $plugins[$key = preg_replace('!^.*?/fbtp_(.*?)\.php\s*$!i','$1',$var)] = ($vas = file_get_contents($var) and preg_match('/\$plugin\s*=\s*([\'"])(.*?)\1;[^$]*(?:\$info\s*=\s*([\'"])(.*?)\3;)?/',$vas,$vas)) ? ((stristr(substr($vas[2],0,strlen($key)+1),"$key ")) ? substr($vas[2],strlen($key)+1) : $vas[2]).((ifset($vas[4])) ? " - $vas[4]\n" : "") : "";
+      $plugins[$key = preg_replace('!^(.*?/)?fbtp_(.*?)\.php\s*$!i','$2',$var)] =
+	($vas = file_get_contents($var) and preg_match('/\$plugin\s*=\s*([\'"])(.*?)\1;[^$]*(?:\$info\s*=\s*([\'"])(.*?)\3;)?/',$vas,$vas))
+	? ((preg_match('/^.*?('.preg_quote($key).')\s([\d.]+)\s+(.*)$/i',$vas[2],$val)) ? $val[2] : $vas[2]).((ifset($vas[4])) ? " - $vas[4]\n" : "") : "";
      $max = max(array_map('strlen',array_keys($plugins))) + 1;
      foreach($plugins as $key => $var)
       $plugins[$key] = preg_replace('/^([^\n]+)\n$/s','$1',str_pad($key,$max,' ').(($cfg['wrap']) ? wordwrap($var,$cfg['wrap']-$max -1,"\n".str_repeat(" ",$max),true) : $var));
@@ -2205,7 +2228,7 @@ Login:   -s:[SID|Datei] .. Manuelle SID Angabe (Für Scriptdateien)
 Dateien: -gz:[Level] ..... Packstufe festlegen ({$cfg['zlib']['mode']})
 PHP:     -dl:<Extension> . Lädt ohne rückfrage eine PHP-Erweiterung nach".((ifset($opts) ? $opts : "")));
   elseif($cfg['help'] === true)
-   out("\nMehr Hilfe bekommen Sie mit -h:a (Alles) -h:b (Beispiele) -h:o (Optionen)",2);
+   out("\nMehr Hilfe bekommen Sie mit -h:a (Alles) -h:b (Beispiele) -h:o (Optionen)");
   if(ifset($help))
    out("\nEine Anleitung finden Sie auf ".preg_replace('/(?<=\/)www\./','',$cfg['ver'][7]).$cfg['ver'][8]);
  }
