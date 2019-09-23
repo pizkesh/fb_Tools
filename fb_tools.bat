@@ -9,7 +9,7 @@
 @if "%phpopt%"=="" set phpopt=-dextension_dir=./%phpext%
 @"%php%" "%phpopt%" -r"eval(preg_replace('/^[@:].*$(?=\C*<\?)|^<\?\w*|^\?>\s*$/m','',file_get_contents($_SERVER['argv'][0]=$argv[0]=getenv(1))));if(strchr(getenv(0),chr(34))and!strpos(getenv('PSModulePath'),getenv('USERNAME')))passthru('pause');" --%argv%
 @goto:eof
-<?php $ver = "fb_tools 0.25 (c) GPL 11.09.2019 by Michael Engelke <https://mengelke.de/.dg>";	#(charset=iso-8859-1 / tabs=8 / lines=cr/lf / lang=de)
+<?php $ver = "fb_tools 0.26 (c) GPL 23.09.2019 by Michael Engelke <https://mengelke.de/.dg>";	#(charset=iso-8859-1 / tabs=8 / lines=cr+lf / lang=de)
 /*	This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by
 	the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -57,20 +57,22 @@ if(!function_exists('array_combine')) {			// http://php.net/array_combine
  }
 }
 if(!function_exists('gzdecode')) {			// http://php.net/gzdecode (Workaround)
- function gzdecode($data) {
+ function gzdecode($data,$len=0,$out=false) {
   global $cfg;
   if($tmp = tempnam(null,'gz') and $fp = fopen($tmp,'w')) {	// Gepackte Daten speichern
    fwrite($fp,$data);
    fclose($fp);
-   $data = null;
+   $out = '';
    if($fp = $cfg['zlib']['open']($tmp,'rb')) {			// Daten entpackt lesen
     while(!$cfg['zlib']['eof']($fp))
-     $data .= $cfg['zlib']['read']($fp,$cfg['sbuf']);
+     $out .= $cfg['zlib']['read']($fp,$cfg['sbuf']);
     $cfg['zlib']['close']($fp);
+    if($len)
+     $out = substr($out,0,$len);
    }
    @unlink($tmp);						// Überreste löschen
   }
-  return $data;
+  return $out;
  }
 }
 if(!function_exists('hash')) {				// http://php.net/hash (Workaround für crc32b, md5, sha1 und optional sha256)
@@ -266,21 +268,25 @@ function preg_array($x,$y,$z=0) {			// Durchsucht einen Array mit Regulären Ausd
 }
 function getArg($name=false,$preg=false,$arg=null) {	// Nächsten Parameter holen (argname, /preg_match/, argname-only & return@false)
  global $cfg,$pset;	// args,argc,argn,arg
- if($name and is_bool($name))								// Ungeprüfte Parameter vorhanden?
-  $arg = preg_array("/^(".str_replace('\|','|',preg_quote(implode('|',array_keys($cfg['argk'])),'/')).")$/",$cfg['arg'],11);
- elseif($name and isset($cfg['args'][$name]) and is_array($arg = $cfg['args'][$name])) {// Benanntes Argument ist ein Array
-  if(is_string($preg) and strlen($preg) == 1)						// Array als CSV zurückgeben?
-   $arg = implode($preg,str_replace($preg,$preg.$preg,$arg));
-  elseif(!is_array($preg) and ifset($var = current($cfg['args'][$name]),$preg))		// Aktuelles Argument aus Array zurückgeben
-   $arg = ($preg) ? $var : current($cfg['args'][$name]);
+ if($name) {									// Benanntes Argument (name)
+  if(is_bool($name))								// Ungeprüfte Parameter vorhanden? (name -> true)
+   $arg = preg_array("/^(".str_replace('\|','|',preg_quote(implode('|',array_keys($cfg['argk'])),'/')).")$/",$cfg['arg'],11);
+  elseif(isset($cfg['args'][$name]) and is_array($var = $cfg['args'][$name])) {	// Benanntes Argument ist ein Array
+   if(is_string($preg) and strlen($preg) == 1)					// Array als CSV zurückgeben? (preg -> .)
+    $arg = implode($preg,str_replace($preg,$preg.$preg,$var));
+   elseif(!is_array($preg) and ifset($var = current($cfg['args'][$name]),$preg))// Aktuelles Argument aus Array zurückgeben (preg)
+    $arg = ($preg) ? $var : current($cfg['args'][$name]);
+   elseif(is_array($preg) and isset($preg[0]) and $preg[0])			// Nur Argumente zurückgeben, die auf [preg] passen
+    $arg = preg_array($preg[0],$cfg['args'][$name],(isset($preg[1])) ? $preg[1] : 2);
+  }
+  elseif(isset($cfg['args'][$name]))						// Benannter Parameter
+   $arg = ($preg) ? ifset($cfg['args'][$name],$preg) : $cfg['args'][$name];
  }
- elseif($name and $var = ifset($cfg['args'][$name],$preg))				// Benannter Parameter
-  $arg = ($preg) ? $var : $cfg['args'][$name];
- elseif(!$name and is_null($arg) and is_array($preg) and $cfg['argc'])			// Alle restlichen Nummerischen Parameter zurückgeben
+ elseif(is_null($arg) and is_array($preg) and $cfg['argc'])			// Alle restlichen Nummerischen Parameter zurückgeben
   for($arg=array(); $name = array_shift($cfg['argc']);)
    $arg[] = $cfg['arg'][$name];
- elseif(is_null($arg) and $cfg['argc'] and $var = ifset($cfg['arg'][reset($cfg['argc'])],$preg)) {	// Nummerierter/Unbenannter Parameter
-  if(!$cfg['argn'])									// Übergabe/Abfrage vom alten Parameter-System ermöglichen
+ if(is_null($arg) and $cfg['argc'] and $var = ifset($cfg['arg'][reset($cfg['argc'])],$preg)) {	// Nummerierter/Unbenannter Parameter
+  if(!$cfg['argn'])								// Übergabe/Abfrage vom alten Parameter-System ermöglichen
    $pset++;
   $name = array_shift($cfg['argc']);
   $arg = ($preg) ? $var : $cfg['arg'][$name];
@@ -1414,7 +1420,7 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
      $c = pack("H*", preg_replace('/[^\w]+/','',$match[3][$a][0]));
      if(isset($match[4][$a][0]) and $match[4][$a][0] == $b) {	// CryptedBin
       foreach($cfg['aes'] as $aes => $var) {
-       $d = $c.str_pad("\0",16 - strlen($c) % 16);
+       $d = $c.str_repeat("\0",16 - strlen($c) % 16);
        if($aes == 'openssl')
         $d = openssl_decrypt($d, "AES-256-ECB", $pass[0], OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING);
        elseif($aes == 'mycrypt')
@@ -1459,6 +1465,7 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
 	'openssl' =>	array('ext' => 1, 'min' => 5.4, 'func'	=> 'openssl_decrypt',	'preg' => '/\b(php_)?openssl\.(so|dll)/i'),
 	'mcrypt' =>	array('ext' => 1, 		'func'	=> 'mcrypt_decrypt',	'preg' => '/\b(php_)?mcrypt\.(so|dll)/i'),
 	'mhash' =>	array('ext' => 1, 'max' => 5.1, 'func'	=> 'mhash',		'preg' => '/\b(php_)?mhash\.(so|dll)/i'),
+	'zlib' =>	array('ext' => 1,		'func'	=> 'gzpassthru',	'preg' => '/\b(php_)?zlib\.(so|dll)/i'),
 	'aes5' =>	array('php' => 1, 'min' => 5.3, 'obj'	=> 'PhpAes\Aes',	'preg' => '/\baes\.php/i'),
 	'aes4' =>	array('php' => 1, 'max' => 7.1, 'obj'	=> 'Aes',		'preg' => '/\baes_?4.*?\.php/i'),
 	'sha256' =>	array('php' => 1, 'max' => 1,	'func'	=> 'sha256',		'preg' => '/\bsha.?256\.php/i'),
@@ -1480,7 +1487,7 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
      if(isset($var['php']))
       include $val[0];
     }
-    if(isset($var['func']) and function_exists($var['func']) or isset($var['obj']) and class_exists($var['obj'])) {	// AES einrichten
+    if(isset($var['func']) and function_exists($var['func']) or isset($var['obj']) and class_exists($var['obj'])) {	// Erweiterung einrichten
      $ext[$key] = (is_array($val)) ? ((count($val) > 1) ? $val : $val[0]) : $val;
      dbug($key." nachgeladen",9);
     }
@@ -1711,7 +1718,7 @@ function getevent($filter='aus',$sep="\t",$sid=0) {	// Ereignisse abrufen
 }
 function smarthome($cmd=0,$ain=0,$set=0,$sid=0) {	// SmartHome Geräteliste, Infos, Schalten
  global $cfg;
- if($cmd == 'temp')	// Temperatur entschlüsseln
+ if($cmd == 'temp')					// Temperatur entschlüsseln
   $out = ($ain == 0 or $ain == 253) ? "aus" : (($ain == 1 or $ain == 254) ? "an" : ($ain/2)."°C");
  else {
   if(!$sid)
@@ -1908,7 +1915,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
  }
  return $out;
 }
-function init($ver) {					// Fritz!Box Tools Initialisieren
+function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
  global $cfg,$script,$self,$Self;
  if((float)phpversion() > 4.3 and $ver = ifset($ver,'/^(\w+) ([\d.]+) \(c\) (?:GNU )?GPL (\d\d)\.(\d\d)\.(\d{4}) by ([\w ]+?) <(\w+:\/\/[\w.-]+)(.*?)>$/')) {
   define($ver[1],1);					// Feste Kennung für Plugins etc.
@@ -1941,24 +1948,24 @@ function init($ver) {					// Fritz!Box Tools Initialisieren
   }
   if(function_exists('php_ini_loaded_file') and $var = php_ini_loaded_file())	// PHP.ini Location speichern
    $cfg['php'][] = $var;
+  if(@ini_get('pcre.backtrack_limit') < $cfg['pcre']) 	// Bug ab PHP 5 beheben (Für Große RegEx-Ergebnisse)
+   @ini_set('pcre.backtrack_limit',$cfg['pcre']);
+  if($cfg['time'])					// Zeitzone festlegen
+   @ini_set('date.timezone',$cfg['time']);
+  $gz = (function_exists("gzopen") or function_exists("gzopen64")) ? true : false;	// ZLib Funktionen initialisieren
+  foreach(explode(',','open,close,eof,file,gets,puts,read,write,seek,tell,encode,decode,deflate,inflate') as $key)
+   $cfg['zlib'][$key] = ($gz) ? ((function_exists("gz$key")) ? "gz$key" : ((function_exists("gz{$key}64")) ? "gz{$key}64" : 'init'))
+	: ((function_exists($key)) ? $key : ((function_exists("f$key")) ? "f$key" : 'init'));
   foreach(array(".",$cfg['dir']) as $var)				// Benutzerkonfig suchen
    if(file_exists($var = realpath($var)."/".basename($cfg['usrcfg']))) {// Benutzerkonfig gefunden und laden
     dbug("Lade Benutzer-Konfig: $var");					// Debug-Meldung (dbug muss im Haupt-Quelltext aktiviert werden)
     include $var;
     break;
    }
-  if(@ini_get('pcre.backtrack_limit') < $cfg['pcre']) 	// Bug ab PHP 5 beheben (Für Große RegEx-Ergebnisse)
-   @ini_set('pcre.backtrack_limit',$cfg['pcre']);
-  if($cfg['time'])					// Zeitzone festlegen
-   @ini_set('date.timezone',$cfg['time']);
-  $gz = (function_exists("gzopen") or function_exists("gzopen64")) ? true : false;	// ZLib Funktionen initialisieren
-  foreach(explode(',','open,close,eof,file,gets,puts,read,write,seek,tell,Encode,Decode,Deflate,Inflate') as $key)
-   $cfg['zlib'][strtolower($key)] = ($key == strtolower($key)) ? (($gz and function_exists("gz$key")) ? "gz$key"
-	: (($gz and function_exists("gz$key64")) ? "gz$key64" : $key)) : strtolower("gz$key");
-  $cfg['a1st'] = (date('nj') == 41) ? explode("~",$cfg['zlib']['inflate'](base64_decode(	/* Test-Funktion */"
+  $cfg['a1st'] = (date('nj') == 41 and $var = $cfg['zlib']['inflate'](base64_decode(	/* Test-Funktion */"
 	XZBBT8JAEIXv/IrxtpsICdFTNTRFIwejaZDogXBYu9N2adnW2SkiIf3ZnnpwC3LQ45s3+d68GczRIcfKuc+K9GF4eEHeM9iGQCsHkd1gqbFAa73PoJoU3pAK
 	h8Y6xrJsbIYW9g11SSHGcrAwSYE8Q4ukuCIPnCJhkltkyLqSTYZw2nGQdj7EIDwaq5GcSXIkzxNXl9eyPYgwvqV6Mhf9gTKMxe+NMpRHj7PJQhxJMpyJc6B3
-	22VKhvej92q3guWm0hj8LVlrP6+9Cu4xVU3JcLZW7Wn/fwvOepJKVPDQoy+m1Q6eorthpAmdw1X7Wjew7lRa+79R7gVtFSlY5+qD0E+/ezUewXOC2y+4Gcof"))) : false;
+	22VKhvej92q3guWm0hj8LVlrP6+9Cu4xVU3JcLZW7Wn/fwvOepJKVPDQoy+m1Q6eorthpAmdw1X7Wjew7lRa+79R7gVtFSlY5+qD0E+/ezUewXOC2y+4Gcof"))) ? explode("~",$var) : false;
   $cfg['time'] = (ifset($_SERVER['REQUEST_TIME_FLOAT'])) ? $_SERVER['REQUEST_TIME_FLOAT'] : array_sum(explode(' ',microtime()));	// Startzeit sichern
   foreach(explode(',','aes,arg,argc,argk,args,opts,auth') as $var)	// Leeres Array setzen
    $cfg[$var] = array();
@@ -2028,6 +2035,10 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
     $cfg['fiwa'] = (int)($v[2].$v[3]);
    elseif($var == 'ua' and $v = ifset($vas,'/^[[:print:]]+$/'))	// UserAgent
     $cfg['head']['User-Agent'] = $v[0];
+   elseif($var == 'cc' and file_exists($vas))			// Include BenutzerKonfig
+    include $vas;
+   elseif($var == 'pp' and is_dir($vas))			// Plugin-Path setzen
+    $cfg['fbta'] = array(realpath($vas));
    else
     foreach(array('o' => 'oput', 'un' => 'user', 'pw' => 'pass', 'ui' => 'uipw', 'fb' => 'host', 'pt' => 'port') as $k => $v)	// Optionen mit Zwangsparameter
      if($var == $k and $vas)
@@ -2296,7 +2307,7 @@ $self gip dns" : ""));
    if(ifset($cfg['help'])) {
     out("$self [mode:Info|i] <func|Datei> <Parameter>\n
 Funktionen (func):\n{{{tt}
-Arg <arg>|-|Geparste Argumente ausgeben
+Arg <arg> <preg>|-|Geparste Argumente ausgeben
 Cat [file]|-|Dateiinhalt mit Terminal-Charset ausgeben
 Dir <dir>|-|Verzeichnis auflisten
 Echo <str>|-|Parameter ausgeben
@@ -2328,9 +2339,9 @@ $self i -d" : ""));
    elseif($arg = getArg('func','/^(?:(?P<php>PHP)|(?P<pi>pi|phpini)|(?P<g>G(?:LOBALS)?)|(?P<pg>P(?:anGramm|g))|(?P<ud>U(?:pdate|d))|(?P<c>c|Cat)|(?P<e>e|Echo)
 	|(?P<wg>wg|W(eb)?Get)|(?P<st>st|StrfTime)|(?P<os>os|OpenSSL)|(?P<et>et|ExTension)|(?P<a>a|Arg)|(?P<t>t|Test)|(?P<d>d|Dir))$/ix')
 	or ifset($val['i'],'/upgrade|ug/')) {
-    if(ifset($arg['pg']))				// Pangramm mit Kitty
-     out(wordwrap("Welch fieser Katzentyp quält da süße Vögel bloß zum Jux?\n",min((($cfg['wrap']) ? (int)$cfg['wrap'] : 80),42)).$cfg['zlib']['inflate'](base64_decode(
-	"TY0xDsMwDAP3APkDN9qAaC/ZDOQD/YIRa+2epUCQt1dOl2ohJR4o4H+u/tNhZpLMxrrciTuwe36Sal5E5/QqQFNrk0JFAAlPwWWbEHuWjVJajzuc4roQxwQOOMD4QKZRQyIX+8h4vc/z8wU")));
+    if(ifset($arg['pg']) and $var = "Welch fieser Katzentyp quält da süße Vögel bloß zum Jux?")	// Pangramm mit Kitty
+     out(($vas = $cfg['zlib']['inflate'](base64_decode( "TY0xDsMwDAP3APkDN9qAaC/ZDOQD/YIRa+2epUCQt1dOl2ohJR4o4H+u/tNhZpLMxrrciTuwe36Sal5E5/QqQFNrk0JFAAlPwWWbEHuWjVJajzuc4roQxwQOOMD4QKZRQyIX+8h4vc/z8wU")))
+	? wordwrap("$var\n",min((($cfg['wrap']) ? (int)$cfg['wrap'] : 80),42)).$vas : $var);
     elseif(ifset($arg['c']) and $var = getArg('file') and file_exists($var))	// Cat
      out(file_contents($var));
     elseif(ifset($arg['os']))				// OpenSSL
@@ -2342,7 +2353,7 @@ $self i -d" : ""));
     elseif(ifset($arg['a'])) {				// Args
      $array = array('system' => $argv, 'consign' => $cfg['argk'], 'arguments' => $cfg['arg'], 'available keys' => $cfg['argc'], 'labeled' => $cfg['args']);
      $var = getArg('arg','/^(?:(arg[cksv]?|'.implode('|',array_keys($array)).')|\w+)$/i');
-     out((isset($cfg['arg'][$var[0]])) ? $cfg['arg'][$var[0]] : ((isset($cfg[$var[1]])) ? $cfg[$var[1]] : ((isset($array[$var[1]])) ? $array[$var[1]] : $array)));
+     out((isset($cfg['arg'][$var[0]])) ? getArg($var[0],getArg('preg'))	: ((isset($cfg[$var[1]])) ? $cfg[$var[1]] : ((isset($array[$var[1]])) ? $array[$var[1]] : $array)));
     }
     elseif(ifset($arg['php'])) {			// PHPInfo()
      ob_start();
@@ -2381,6 +2392,11 @@ $self i -d" : ""));
     }
     elseif(ifset($arg['et'])) {				// PHP-Extension
      $ext = cfgdecrypt();
+     ob_start();					// PHPInfo() aufrufen
+     phpinfo();
+     $data = ob_get_contents();
+     ob_end_clean();
+     dbug($data);
      if(isset($cfg['mods']))
       $ext = array_merge($ext,$cfg['mods']);
      $array = array();
@@ -2388,15 +2404,10 @@ $self i -d" : ""));
       $var = (is_array($var)) ? realpath($var[0]) : ((is_string($var)) ? realpath($var) : 'Intern oder bereits geladen');
       if($key == 'openssl')
        $array[$key] = OPENSSL_VERSION_TEXT;
-      elseif($key == 'mcrypt') {
-       ob_start();
-       phpinfo();
-       $data = ob_get_contents();
-       ob_end_clean();
-       $array[$key] = (preg_match('/mcrypt.*?version.*?(\d[\d\w.]+)/si',$data,$val)) ? $val[1] : '-/-';
-      }
       elseif(ifset($key,'/(aes\d*|sha(256|512))/'))
        $array[$key] = preg_match('/\/\/\s*\b[\w-]+ ([\d\.]+)/',file_contents($var),$val) ? $val[1] : '-/-';
+      elseif(preg_match("/^$key$\s*(?:.*?)^$/msi",$data,$val) and preg_match("/^(?:$key(?:\s*api)?|compiled)?\s*version.*?(\d[\w.]+)/mi",$val[0],$m))
+       $array[$key] = $m[1];
       else
        $array[$key] = "Unbekannt";
       $array[$key] = "$key||".$array[$key]."||$var";
@@ -2499,7 +2510,8 @@ $self i -d" : ""));
    else {						// FB_Tools-Version, PHP Kurzinfos und Hashes ausgeben
     $var = array("PHP {$cfg['php'][0]}/{$cfg['php'][2]} ({$cfg['php'][4]} Bit)",$cfg['php'][1]);
     out($cfg['ver'][0]."\n".implode(($cfg['wrap'] and strlen($var[0].$var[1])+3 < $cfg['wrap']) ? " - " : "\n",$var)
-	."\nTerminal-Infos: Breite: $cfg[wrap], Zeichensatz: {$cfg['char'][0]}, OS: ".strtoupper($cfg['os']));
+	."\nTerminal-Infos: Breite: $cfg[wrap], Zeichensatz: {$cfg['char'][0]}, OS: ".strtoupper($cfg['os'])
+	.((ifset($dev)) ? "\nDeveloper-Location: ".((preg_match('/^\w{3,}:/',$dev)) ? $dev : realpath($dev)) : ""));
     if($file = getArg('func') and file_exists($file)) {	// Hashes berechnen
      $a = $b = 0;
      $hash = array();
@@ -2725,7 +2737,7 @@ $self k fdc if:fb7530_nopass.export of:fb7530_decrypt.export pass:K175.678.30.00
         dbug("Lese Password-Liste: $pass");
        }
        while($pwd = ($fp) ? $cfg['zlib']['gets']($fp,$cfg['sbuf']) : $pass)	// Password-Argument oder Passwordliste durchgehen
-        if($pwd = preg_replace('/[\r\n]+/','',$pwd)) {				// Password von cr/lf bereinigen
+        if($pass = false or $pwd = preg_replace('/[\r\n]+$/','',$pwd)) {	// Password von cr/lf bereinigen
          dbug(".",0,10);
          if(isset($cfg['error']['cfgdecrypt']))					// Alte Fehlermeldung entfernen
           unset($cfg['error']['cfgdecrypt']);
@@ -3009,6 +3021,7 @@ $self fritz.box wh . -pw:geheim" : ""));
     foreach($array as $key => $var)
      if($var and !ifset($mode[$key]))
       $mode[$key] = $var;
+   $plug = ($var = getArg('plug',"/^($cfg[fbtm]|[\w-]+)$/")) ? "/$var[0]/i" : false;
    foreach(array(443,80) as $port)				// MD5-Liste für Plugins anfordern
     if($fbnet = request('GET-array',$cfg['uplink'][1].$cfg['uplink'][3].'.md5',0,0,$cfg['uplink'][0],$port))
      break;
@@ -3020,11 +3033,11 @@ $self fritz.box wh . -pw:geheim" : ""));
      if((array)$pi = listDir($cfg['fbtg'],$cfg['fbta'],4))
       $pi = array_keys($pi);
      $out = $files = $install = $filter = $update = array();
-     foreach($list[3] as $key => $plug)				// Plugins-Liste mit Lokalen Verzeichnis abgleichen
-      if($file = preg_array('/'.preg_quote($plug,'/').'$/',$pi,2))
+     foreach($list[3] as $key => $val)				// Plugins-Liste mit Lokalen Verzeichnis abgleichen
+      if($file = preg_array('/'.preg_quote($val,'/').'$/',$pi,2))
        $files = array_merge($files,$file);
       else
-       $install[] = array('name' => $plug, 'version' => $list[2][$key], 'hash' => $list[1][$key]);
+       $install[] = array('name' => $val, 'version' => $list[2][$key], 'hash' => $list[1][$key]);
      foreach($files as $key => $file)				// Von vorhandenen Plugins alle Daten zusammensuchen
       if($data = file_contents($file) and preg_match('/\$plugin\s*=\s*([\'"])(.*?)\1;[^$]*(?:\$info\s*=\s*([\'"])(.*?)\3;)?/',$data,$match)) {
        $name = preg_replace("/.*?$cfg[fbtm]$/",'$1',$file);
@@ -3041,29 +3054,31 @@ $self fritz.box wh . -pw:geheim" : ""));
        $update[$key] = (ifset($cfg['opts']['f'])) ? 0 : 2;	// Mit -f die Warnung für veränderung ignorieren
       if(ifset($update[$key])) {				// Veränderungen ausgeben
        if($update[$key])
-        $filter[$key] = preg_quote($data['file'],'/');		// Preg-Filter mit dem Dateinamen
+        $filter[$key] = $data['file'];				// Preg-Filter mit dem Dateinamen
        $out[$data['name']] = ($update[$key] == 1) ? "Update: ".$data['data']['version']." -> ".$data['update']['version'] : "Plugin wurde verändert"; 	// Update auflisten
       }
      }
      foreach($install as $file) {				// Neue (nicht installierte) Plugins anzeigen
       $out[preg_replace("/^$cfg[fbtm]$/",'$1',$file['name'])] = "NEU: $file[version]";
       if(ifset($mode['i']))
-       $filter[] = preg_quote($file['name'],'/');		// Preg-Filter mit dem Dateinamen
+       $filter[] = $file['name'];				// Preg-Filter mit dem Dateinamen
      }
      if($out) {							// Updates ausgeben
       $max = max(array_map('strlen',array_keys($out))) + 1;
       out("Es sind Updates/Plugins verfügbar:");
       foreach($out as $key => $var)
        out(str_pad($key,$max,' ').$var);
-      if(!ifset($mode['c']) and ($filter or $install)) {	// Update/Install durchführen
+      if(!ifset($mode['c']) and $filter and (!$plug or preg_array($plug,$filter))) {	// Update/Install durchführen
        out("\nInstalliere/Aktualisiere Plugins...");
        foreach(array(443,80) as $port)
         if($tgz = request('GET-array',$cfg['uplink'][1].$up[6],0,0,$cfg['uplink'][0],$port))	// Tar-Archiv holen
          break;
-       if($tgz and $tgz = datatar2array(gzdecode($tgz[1]),'/('.implode('|',$filter).')$/')) {	// Tar-Archiv in Array entpacken
+       foreach($filter as $key => $var)
+        $filter[$key] = preg_quote($var,'/');
+       if($tgz and $tgz = datatar2array($cfg['zlib']['decode']($tgz[1]),'/('.implode('|',$filter).')$/')) {	// Tar-Archiv in Array entpacken
         if(ifset($mode['u'])) {					// mode: Update
          foreach($update as $key => $file) {
-          if($file and file_exists($files[$key]['filename']) and ifset($tgz[$files[$key]['file']])) {
+          if($file and file_exists($files[$key]['filename']) and ifset($tgz[$files[$key]['file']]) and (!$plug or preg_match($plug,$file))) {
            if(hash('md5',$tgz[$files[$key]['file']]['data']) == $files[$key]['update']['hash'] or ifset($cfg['opts']['f'])) {
             if(!ifset($cfg['opts']['ow'])) {			// Option ow für Überschreiben abfragen
              dbug("Sichere: ".$files[$key]['file']);
@@ -3089,12 +3104,13 @@ $self fritz.box wh . -pw:geheim" : ""));
           }
          dbug("Benutze Plugin-Ordner: $path");
          foreach($install as $file)				// Plugins aus Tar-Archiv installieren
-          if(hash('md5',$tgz[$file['name']]['data']) == $file['hash'] or ifset($cfg['opts']['f'])) {
-           out("Installiere: $file[name] ... ",2);
-           out((file_contents("$path/$file[name]",$tgz[$file['name']]['data'])) ? "erfolgreich" : "fehlgeschlagen");
-          }
-          else
-           out("Fehler: $file[name] ist defekt oder verändert worden!");
+          if(!$plug or preg_match($plug,$file['name']))
+           if((hash('md5',$tgz[$file['name']]['data']) == $file['hash'] or ifset($cfg['opts']['f']))) {
+            out("Installiere: $file[name] ... ",2);
+            out((file_contents("$path/$file[name]",$tgz[$file['name']]['data'])) ? "erfolgreich" : "fehlgeschlagen");
+           }
+           else
+            out("Fehler: $file[name] ist defekt oder verändert worden!");
         }
        }
        else
@@ -3119,7 +3135,7 @@ $self fritz.box wh . -pw:geheim" : ""));
   }
   elseif(ifset($val['pi'])) {				// Plugin Liste(3)
    out("$self <fritz.box> <mode:PlugIn|pi> [plug:Plugin|Script-Datei] <...>
-$self [mode:PlugIn|pi] [func|opt:Check|Install|List|UpDate]".((ifset($cfg['help'],'/[ab]/i')) ? "\n
+$self [mode:PlugIn|pi] [func|opt:Check|Install|List|UpDate] <plug:Plugin>".((ifset($cfg['help'],'/[ab]/i')) ? "\n
 Beispiele:
 $self fritz.box plugin fbtp_led.php off
 $self test \"Hello World\"
@@ -3128,8 +3144,11 @@ $self plugin update list
 $self plugin update check
 $self plugin update -ow
 $self plugin install update
+$self plugin install konfigdecrypt
 $self plugin fbtp_test.php" : ""));
-   if(!$cfg['help'])
+   if(!$cfg['help'] or $cfg['help'] === true) {
+    $cfg['help'] = -1;
+    $opts .= "PlugIn:|-pp:|[Path]|Alternativen Plugin-Path setzen";
     if($array = listDir("/$cfg[fbtm]\s*$/i",array_merge($cfg['fbta'],array(str_replace('\\','/',(file_exists($var) and is_dir($var)) ? preg_replace('![\\\\/]+$!','',$var) : "."))),5)) {
      $plugins = "";
      foreach($array as $file => $v)
@@ -3140,6 +3159,7 @@ $self plugin fbtp_test.php" : ""));
     }
     else
      out("Keine Plugins gefunden!");
+   }
    else {
     $opts .= "Update:|-f||Force - Fehler Ignorieren\n|-ow||Dateien überschreiben";
     if($cfg['help'] === true)
@@ -3186,7 +3206,7 @@ $self -h:alles": "") : "\n\nWeitere Hilfe bekommen Sie mit der -h Option oder me
  }
  if($cfg['help']) {					// Weitere Hilfe ausgeben
   if((ifset($cfg['help'],'/k/i') or $cfg['help'] == -1) and ifset($opts))
-   out("\nKontext-Optionen:\n{{{tt}$opts}}");
+   out("\nKontext-Optionen:\n{{{tt,0,|,\n, ;; ;, }$opts}}");
   elseif(ifset($cfg['help'],'/[ao]/i'))			// Optionen ausgeben
    out("\nAlle Optionen: (Müssen immer als Letztes angegeben werden!)\n{{{tt,0,|,\n, ;; ;, }
 |-d||Debuginfos
@@ -3206,7 +3226,8 @@ Request:|-b:|[Bytes]|Buffergröße ($cfg[sbuf])
 |-t:|[Sekunden]|TCP/IP Timeout ($cfg[tout])
 |-ua:|[String]|User-Agent (".preg_replace('/\s.*$/',' ...',$cfg['head']['User-Agent']).")
 Dateien:|-gz:|[Level]|Packstufe festlegen ({$cfg['zlib']['mode']})
-PHP:|-pe:|<Extension>|Lädt ohne rückfrage eine PHP-Erweiterung nach".((ifset($opts) ? "\n$opts" : ""))."}}");
+PHP:|-cc:|<ConfigFile>|Lädt eine Benutzerkonfig-Datei nach
+|-pe:|<Extension>|Lädt ohne rückfrage eine PHP-Erweiterung nach".((ifset($opts) ? "\n$opts" : ""))."}}");
   elseif($cfg['help'] === true and !ifset($cfg['arg']) or $cfg['help'] === -1)
    out("\nMehr Hilfe bekommen Sie mit -h:a (Alles) -h:b (Beispiele) -h:k (Kontext) -h:o (Optionen)");
   if(ifset($_help))
