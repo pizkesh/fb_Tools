@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.28 (c) GPL 13.11.2020 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.29 (c) GPL 16.11.2020 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -49,7 +49,7 @@ if(!function_exists('array_combine')) {			// http://php.net/array_combine
   if(count($key = array_values($key)) == count($value = array_values($value)))
    foreach($value as $k => $v)
     $array[$key[$k]] = $v;
-  return ($array) ? $array : false;
+  return $array ? $array : false;
  }
 }
 if(!function_exists('gzdecode')) {			// http://php.net/gzdecode (Workaround)
@@ -128,13 +128,13 @@ function file_contents($file,$data=false,$mode=false) {	// (Gepackte) Datei lese
  if($data and is_string($data)) {				// Datei schreiben
   if(strpos($file,'%') !== false)				// strftime auflösen
    $file = strftime($file);
-  if(!$mode and preg_match('/\.t?gz$/i',$file) and $fp = $cfg['zlib']['open']($file,'w'.$cfg['zlib']['mode'])) {	// Write GZip
+  if(!$mode and preg_match('/\.t?gz$/i',$file) and $fp = $cfg['zlib']['open']($file,'w'.$cfg['zlib']['mode'])) {// Write GZip
    dbug("Schreibe GZip-File: $file",9);
    $data = $cfg['zlib']['write']($fp,$data);
    $cfg['zlib']['close']($fp);
    return $data;
   }
-  if(!$mode and preg_match('/\.t?bz(ip)?2?$/i',$file) and ifset($cfg['bz']) and $fp = bzopen($file,'w')) {		// Write BZip2
+  if(!$mode and preg_match('/\.t?bz(ip)?2?$/i',$file) and ifset($cfg['bz']) and $fp = bzopen($file,'w')) {	// Write BZip2
    dbug("Schreibe BZip2-File: $file",9);
    $data = bzwrite($fp,$data);
    bzclose($fp);
@@ -312,7 +312,7 @@ function listDir($pat,$dirs='',$mode=0,$list=array()) {	// Liest ein Verzeichnis
   }
   if($pat and !function_exists('fnmatch')) {		// Workaround wenn fnmatch() nicht verfügbar ist
    $pat = "/^".strtr(preg_quote($pat,'/'),array('\*' => '.*', '\?' => '.', '\[' => '[', '\]' => ']'))."$/i";
-   $mode |= 1<<0;											 //
+   $mode |= 1<<0;
   }
  }
  foreach(array_unique((array)$dirs) as $dir) {		// Alle Verzeichnisse durchgehen
@@ -342,7 +342,7 @@ function listDir($pat,$dirs='',$mode=0,$list=array()) {	// Liest ein Verzeichnis
   $list = array_unique($list);
  if($mode & 1<<6)							// Bit 6 -> Sortieren
   natcasesort($list);
- return ($list) ? $list : false;
+ return $list ? $list : false;
 }
 function ifset(&$x,$y=false) {				// Variabeln prüfen und Optional vergleichen (var,test)
  return (isset($x) and ($x or $x != '')) ? ($y ? ((is_string($x) and is_string($y) and $y[0] == '/'
@@ -389,12 +389,12 @@ function getArg($name=false,$preg=false,$arg=null) {	// Nächsten Parameter holen
    if(is_string($preg) and strlen($preg) == 1)					// Array als CSV zurückgeben? (preg -> .)
     $arg = implode($preg,str_replace($preg,$preg.$preg,$var));
    elseif(!is_array($preg) and $var = current($cfg[$def][$name]) and ifset($var,$preg))	// Aktuelles Argument aus Array zurückgeben (preg)
-    $arg = ($preg) ? $var : current($cfg[$def][$name]);
+    $arg = $preg ? $var : current($cfg[$def][$name]);
    elseif(is_array($preg))							// Nur Argumente zurückgeben, die auf [preg] passen oder alle
     $arg = (isset($preg[0]) and $preg[0]) ? preg_array($preg[0],$cfg[$def][$name],(isset($preg[1])) ? $preg[1] : 2) : $cfg[$def][$name];
   }
   elseif(isset($cfg[$def][$name]))						// Benannter Parameter
-   $arg = ($preg) ? ifset($cfg[$def][$name],$preg) : $cfg[$def][$name];
+   $arg = $preg ? ifset($cfg[$def][$name],$preg) : $cfg[$def][$name];
  }
  elseif(is_null($arg) and is_array($preg) and $cfg['argc'])			// Alle restlichen Nummerischen Parameter zurückgeben
   for($arg=array(); $name = array_shift($cfg['argc']);)
@@ -402,12 +402,12 @@ function getArg($name=false,$preg=false,$arg=null) {	// Nächsten Parameter holen
  if($def == 'opts')								// Optionen sofort zurückgeben
   return (is_null($arg)) ? false : ((is_array($preg)) ? (array)$arg : $arg);	// Vorgabe oder false zurückgeben
  elseif($tst === true)								// Parameter nur Testweise zurückgeben
-  return ($arg === true) ? (($var = ifset($cfg['arg'][$name = reset($cfg['argc'])],$preg)) ? (($preg) ? $var : $cfg['arg'][$name]) : false) : $arg;
+  return ($arg === true) ? (($var = ifset($cfg['arg'][$name = reset($cfg['argc'])],$preg)) ? ($preg ? $var : $cfg['arg'][$name]) : false) : $arg;
  elseif(is_null($arg) and $cfg['argc'] and $var = ifset($cfg['arg'][reset($cfg['argc'])],$preg)) {	// Nummerierter/Unbenannter Parameter
   if(!$cfg['argn'])								// Übergabe/Abfrage vom alten Parameter-System ermöglichen
    $pset++;
   $name = array_shift($cfg['argc']);
-  $arg = ($preg) ? $var : $cfg['arg'][$name];
+  $arg = $preg ? $var : $cfg['arg'][$name];
  }
  return (is_null($arg) or !$arg) ? false : $cfg['argk'][$name] = ((is_array($preg)) ? (array)$arg : $arg);	// Vorgabe oder false zurückgeben
 }
@@ -543,7 +543,7 @@ function makedir($dir,$mode=1) {			// Erstellt ein Verzeichnis und wechselt dort
   chdir($dir);
   $mode = 0;
  }
- return ($mode) ? false : $dir;
+ return $mode ? false : $dir;
 }
 function mytouch($mode=false) {				// Ermitteln ob fb_Tools wieder nach Updates suchen soll
  global $cfg,$script;
@@ -570,14 +570,14 @@ function mytouch($mode=false) {				// Ermitteln ob fb_Tools wieder nach Updates 
    }
    if(@file_contents("$cfg[dir]$name","$time") or @file_contents("$cfg[home]$name","$time"))	// Versuche Separate Touch-Datei
     return true;
-   return false;			// ALLES ist fehlgeschlagen
+   return false;					// ALLES ist fehlgeschlagen
   }
   return true;
  }
- elseif($cfg['upda'] > 0) {					// Datum abfragen
-  $max = filemtime($script);					// Das Script selber
-  array_push($array,"$cfg[dir]$name","$cfg[home]$name");	// Touch-Datei
-  if(ifset($cfg['loadcfg']))					// Geladene Konfig-Datei
+ elseif($cfg['upda'] > 0) {				// Datum abfragen
+  $max = filemtime($script);				// Das Script selber
+  array_push($array,"$cfg[dir]$name","$cfg[home]$name");// Touch-Datei
+  if(ifset($cfg['loadcfg']))				// Geladene Konfig-Datei
    array_merge($array,(array)explode(',',$cfg['loadcfg']));
   if($cfg['usrcfg'])						//
    array_push($array,"$cfg[dir]/$cfg[usrcfg]","$cfg[home]/$cfg[usrcfg]",$cfg['usrcfg']);	// Globale/Lokale Konfig-Datei
@@ -824,7 +824,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
    else
     return errmsg("OpenSSL nicht verfügbar",__FUNCTION__);
  dbug("$sock$host:$port",5);
- if(function_exists('stream_socket_client') and $fp = @stream_socket_client((($sock) ? $sock : "tcp://")
+ if(function_exists('stream_socket_client') and $fp = @stream_socket_client(($sock ? $sock : "tcp://")
 	."$host:$port",$errnr,$errstr,$cfg['tout'],STREAM_CLIENT_CONNECT,stream_context_create((ifset($http,'/auto|https/i'))
 	? array('ssl' => array('verify_peer' => false, 'verify_peer_name' => false)) : array()))
 	or $fp = @fsockopen($sock.$host,$port,$errnr,$errstr,$cfg['tout'])) {	// Verbindung aufbauen
@@ -911,9 +911,9 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
     $file[1] = preg_replace('/(?<=[\\\\\/])$|^\.?$/',preg_replace($cfg['fesc'],$cfg['frep'],(ifset($file[1],'/^[.\\\\\/]*$/')
 	and $var = ifset($head['Content-Disposition'],'/^(?:attachment;\s*)?filename=(["\']?)(.*?)\1$/mi'))
 	? $var[2] : basename(urldecode($page))),$file[1]);
-    dbug("Downloade '".basename($file[1])."'".(($size) ? " ".number_format($size,0,'.',',')." Bytes" : ""));
+    dbug("Downloade '".basename($file[1])."'".($size ? " ".number_format($size,0,'.',',')." Bytes" : ""));
     $a = $b = 0;					// Antwort vorbereiten
-    if($sp = ($gz) ? $cfg['zlib']['open']($file[1],'w'.$cfg['zlib']['mode']) : fopen($file[1],'w')) {
+    if($sp = $gz ? $cfg['zlib']['open']($file[1],'w'.$cfg['zlib']['mode']) : fopen($file[1],'w')) {
      if(ifset($head['Transfer-Encoding'],'chunked'))	// Chunked decodieren
       while(!feof($fp) and $var = fgets($fp,$cfg['sbuf'])) {				// Chunk-Länge holen
        $len = (preg_match('/^([\da-f]+)\s*$/i',$var,$m)) ? hexdec($m[1]) : 0;		// Chunk-Länge ermitteln
@@ -927,7 +927,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
         else
          fwrite($sp,$var);
         $a += strlen($var);				// Fortschritts-Anzeige berechnen
-        $c = ($size) ? floor($a / max($a,$size) * max($cfg['wrap']-1,10)) - $b : 1;
+        $c = $size ? floor($a / max($a,$size) * max($cfg['wrap']-1,10)) - $b : 1;
         dbug(str_repeat(".",$c),0,10);			// Download-Anzeige
         $b += $c;
        }
@@ -940,7 +940,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
        else
         fwrite($sp,$var);
        $a += strlen($var);
-       $c = ($size) ? floor($a / max($a,$size) * max($cfg['wrap']-1,10)) - $b : 1;
+       $c = $size ? floor($a / max($a,$size) * max($cfg['wrap']-1,10)) - $b : 1;
        dbug(str_repeat(".",$c),0,10);			// Download-Anzeige
        $b += $c;
      }
@@ -1018,8 +1018,8 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
    $hash = (substr($var[1],0,2) == '2$' and $var = explode('$',$var[1]))
 	? "response=$var[4]$".hash_pbkdf2('sha256',hash_pbkdf2('sha256',utf8($pass[1],1),pack("H*",$var[2]),$var[1],32,true),pack("H*",$var[4]),$var[3],64,false)	// Ab OS7.24
 	: "response=$var[1]-".hash('md5',preg_replace('!.!',"\$0\x00","$var[1]-$pass[1]"));	// Ab OS4.74
-   if($pass[2] and $GLOBALS['cfg']['fiwa'] == 100)
-    $GLOBALS['cfg']['fiwa'] = (substr($pass[2],-4) == '.lua') ? (isset($var[4]) ? '724' : '530') : '474';
+   if($pass[2] and $cfg['fiwa'] == 100)
+    $cfg['fiwa'] = (substr($pass[2],-4) == '.lua') ? (isset($var[4]) ? '724' : '530') : '474';
    dbug($hash,9);
    return $hash;
   }
@@ -1035,8 +1035,6 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
    if(preg_match('/^\d+\.0*(\d+?)\.(\d+)(-\d+)?$/',$cfg['boxinfo']['Version'],$var))	// Firmware-Version sichern
     $cfg['fiwa'] = $var[1].$var[2];
   }
-//  elseif(!$data and !$err)
-//   $err = ($var = errmsg(0,'request')) ? ", $var" : ", keine Antwort";
   return (($fw = $cfg['fiwa']) != 100 and ($user and $fw < $user or $uipw and $fw > $uipw)) ? false : $fw;
  }
  else {							// Normaler Aufruf
@@ -1047,7 +1045,7 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
    $pass = $uipw;
    $user = false;
   }
-  $bug = (($user) ? " $user@" : " ")."$cfg[host] - Methode";
+  $bug = ($user ? " $user@" : " ")."$cfg[host] - Methode";
   $login = array("/login_sid.lua","/cgi-bin/webcm?getpage=../html/login_sid.xml","/login.lua");
   $page = explode('?',$login[1]);
   $preg = '/<SID>(\w+)<\/SID>/i';
@@ -1068,8 +1066,8 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
   call_user_func(__FUNCTION__,false);
   if(!$sid and ($cfg['fiwa'] == 100 or $cfg['fiwa'] > 529)) {	// Login lua ab 05.29 und 7.24
    dbug("Login$bug SID.lua (5.30)");
-   if($rp = request('GET',$login[0].((($cfg['php'][3] >= 5.5 or cfgdecrypt(0,'hashtool')) and ($cfg['php'][3] >= 5.2 or cfgdecrypt(0,'mhash') or cfgdecrypt(0,'sha256'))) ? "?version=2" : ""))
-	and ($auth = call_user_func(__FUNCTION__,array($rp,$pass,$login[0]))) and $rp = request('POST',$login[0],(($user) ? "$auth&username=$user" : $auth)) and preg_match($preg,$rp,$var)) {
+   if($rp = request('GET',$login[0].(($cfg['fiwa'] >= 724 and ($cfg['php'][3] >= 5.5 or cfgdecrypt(0,'hashtool')) and ($cfg['php'][3] >= 5.2 or cfgdecrypt(0,'mhash') or cfgdecrypt(0,'sha256'))) ? "?version=2" : ""))
+	and ($auth = call_user_func(__FUNCTION__,array($rp,$pass,$login[0]))) and $rp = request('POST',$login[0],($user ? "$auth&username=$user" : $auth)) and preg_match($preg,$rp,$var)) {
     if($cfg['fiwa'] == 100)
      $cfg['fiwa'] = 530;
     if(hexdec($var[1]) != 0)
@@ -1286,7 +1284,7 @@ function saverpdata($file,$data,$name) {		// HTTP-Downloads in Datei speichern
   if(!file_exists($file))
    $file = basename($file);
  }
- $cfg['file'] = $file = preg_replace($cfg['fesc'],$cfg['frep'],(!$file and isset($data['Content-Disposition']) and preg_match('/filename="(.*)"/',$data['Content-Disposition'],$var)) ? $var[1] : (($file) ? $file : $name));
+ $cfg['file'] = $file = preg_replace($cfg['fesc'],$cfg['frep'],(!$file and isset($data['Content-Disposition']) and preg_match('/filename="(.*)"/',$data['Content-Disposition'],$var)) ? $var[1] : ($file ? $file : $name));
  dbug("Speichere Daten in $dir$file",9);
  return file_contents($dir.$file,$data[1]);
 }
@@ -1300,8 +1298,8 @@ function supportdata($file=false,$tm=false,$sid=0) {	// Supportdaten anfordern
  $mode = 'SupportData';
  if($tm !== false) {
   if($GLOBALS['cfg']['fiwa'] < 680 and $GLOBALS['cfg']['fiwa'] >= 650) {	// Telemetrie ab OS6.5 aktivieren
-   dbug("Telemetrie wird ".(($tm) ? '' : 'de') ."aktiviert");
-   request('POST','/data.lua',"xhr=1&sid=$sid&lang=de&no_sidrenew=".(($tm) ? '&supportdata_enhanced=on' : '')."&support_plus=&oldpage=/support.lua");
+   dbug("Telemetrie wird ".($tm ? '' : 'de') ."aktiviert");
+   request('POST','/data.lua',"xhr=1&sid=$sid&lang=de&no_sidrenew=".($tm ? '&supportdata_enhanced=on' : '')."&support_plus=&oldpage=/support.lua");
   }
   elseif($GLOBALS['cfg']['fiwa'] >= 680 and !$tm) {
    dbug("Aktiviere Telemetrie");
@@ -1309,8 +1307,8 @@ function supportdata($file=false,$tm=false,$sid=0) {	// Supportdaten anfordern
   }
  }
  $array[$mode] = '';
- $data = ($file) ? (bool)request("POST-save:$file",'/cgi-bin/firmwarecfg',$array) : request("POST-array",'/cgi-bin/firmwarecfg',$array);
- return ($data) ? $data : errmsg('request',__FUNCTION__);
+ $data = $file ? (bool)request("POST-save:$file",'/cgi-bin/firmwarecfg',$array) : request("POST-array",'/cgi-bin/firmwarecfg',$array);
+ return $data ? $data : errmsg('request',__FUNCTION__);
 }
 function supportdataextrakt($data,$mode=0,$file='') {	// Supportdaten extrahieren
  global $cfg;
@@ -1377,29 +1375,30 @@ function supportdataextrakt($data,$mode=0,$file='') {	// Supportdaten extrahiere
  return $info;
 }
 function dial($dial,$fon=false,$sid=0) {		// Wahlhilfe
+ global $cfg;
  if(!$sid)
-  $sid = $GLOBALS['cfg']['sid'];
+  $sid = $cfg['sid'];
  $sid = (!is_bool($sid)) ? "&sid=$sid" : '';
  $dial = preg_replace('/[^\d*#]+/','',$dial);
  $rdial = urlencode($dial);
- $fon = ($var = ifset($fon,'/^((?P<i>[1-4]|5[0-8]|6[0-5])|(?P<s>fon[1-4]?|isdn[0-8]?|dect[0-6]?))$/i'))
-	? ((ifset($var['i'])) ? intval($var['i']) : (($var = ifset($var['s'],'/(\D+)(\d?)/')) ? ((ifset($var[1],'/fon/i')) ? ((ifset($var[2])) ? intval($var[2]) : 1)
+ $fon = ($var = ifset($fon,'/^((?P<i>[1-4]|5[0-8]|6[0-5])|(?P<s>fon[1-4]?|isdn[0-8]?|dect[0-6]?))($)/i'))
+	? (($var['i']) ? intval($var['i']) : (($var = ifset($var['s'],'/(\D+)(\d?)/')) ? ((ifset($var[1],'/fon/i')) ? (($var[2]) ? intval($var[2]) : 1)
 	: ((ifset($var[0],'/isdn|dect0?$/i')) ? 50 : 59) + intval($var[2])) : 0)) : false;
- if($GLOBALS['cfg']['fiwa'] >= 530) {
+ if($cfg['fiwa'] >= 530) {
   if($fon) {
    dbug("Dial: Ändere Anruf-Telefon auf $fon");
    request('POST',"/fon_num/dial_fonbook.lua","clicktodial=on&port=$fon&btn_apply=$sid");
   }
-  dbug("Dial: ".(($dial) ? "Wähle $dial" : "Auflegen"));
-  request((($GLOBALS['cfg']['fiwa'] >= 708) ? 'POST' : 'GET'),"/fon_num/fonbook_list.lua",(($dial) ? "dial=$rdial" : "hangup=&orig_port=$fon").$sid);
+  dbug("Dial: ".($dial ? "Wähle $dial" : "Auflegen"));
+  request((($cfg['fiwa'] >= 708) ? 'POST' : 'GET'),"/fon_num/fonbook_list.lua",($dial ? "dial=$rdial" : "hangup=&orig_port=$fon").$sid);
  }
  else {
   request('POST',"/cgi-bin/webcm","telcfg:settings/UseClickToDial=1"
-	.(($dial) ? "&telcfg:command/Dial=$rdial" : "&telcfg:command/Hangup=")
-	.(($fon) ? "&telcfg:settings/DialPort=$fon" : "").$sid);
-  dbug("Dial: ".(($dial) ? "Wähle $dial".(($fon) ? " für Telefon $fon" : "") : "Auflegen"));
+	.($dial ? "&telcfg:command/Dial=$rdial" : "&telcfg:command/Hangup=")
+	.($fon ? "&telcfg:settings/DialPort=$fon" : "").$sid);
+  dbug("Dial: ".($dial ? "Wähle $dial".($fon ? " für Telefon $fon" : "") : "Auflegen"));
  }
- return ($dial) ? $dial : "-";
+ return $dial ? $dial : "-";
 }
 function cfgexport($mode,$pass=false,$sid=0) {		// Konfiguration Exportieren (NUR Exportieren)
  dbug("Exportiere Konfig");
@@ -1410,7 +1409,7 @@ function cfgexport($mode,$pass=false,$sid=0) {		// Konfiguration Exportieren (NU
   if(!is_bool($sid))
    $body = array_merge(array('sid' => $sid),$body);
  }
- return ($mode)	? (($mode === 'array')	? request('POST-array',$path,$body)
+ return $mode	? (($mode === 'array')	? request('POST-array',$path,$body)
 					: request('POST-save:'.(($mode === true) ? './' : $mode),$path,$body))
 		: request('POST',$path,$body);
 }
@@ -1558,10 +1557,10 @@ function cfgmake($dir,$mode='',$file=false) {		// Konfiguration wieder zusammens
   if(preg_match('/^\*{4}\s(.*?)\sCONFIGURATION\sEXPORT.*?FirmwareVersion=(\S+)/s',$data,$array) and $crc = cfgcalcsum($data)) {
    $val = "Modell:   $array[1]\nFirmware: $array[2]\nChecksum: $crc[0] ";
    $val .= (($crc[0] == $crc[1]) ? "(OK)" : "Inkorrekt! - Korrekt: $crc[1]")."\n";
-   $data = ($mode) ? $crc[2] : $data;
+   $data = $mode ? $crc[2] : $data;
    if($file)
     file_contents($file,$data);
-   return ($file) ? $val : $data;
+   return $file ? $val : $data;
   }
  }
  return errmsg("Keine Konfig-Daten - Konfig-Schablone nicht gefunden",__FUNCTION__);
@@ -1652,7 +1651,7 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
   else
    return errmsg('Falsches Konfig-Kennwort',__FUNCTION__);
  }
- elseif(!$data) {						// AES init
+ elseif(!$data) {			// AES init
   if(!ifset($cfg['php'][5])) {
    ob_start();
    phpinfo();
@@ -1671,8 +1670,8 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
 	'sqlite3' =>	array('ext' => 1, 'min' => 5.3,	'obj'	=> 'SQLite3',		'preg' => '/\b(php_)?sqlite3\.(so|dll)/i'),
 	'aes5' =>	array('php' => 1, 'min' => 5.3,	'obj'	=> 'PhpAes\Aes',	'preg' => '/\baes\.php/i'),
 	'aes4' =>	array('php' => 1, 'max' => 7.1,	'obj'	=> 'Aes',		'preg' => '/\baes_?4.*?\.php/i'),
-	'sha256' =>	array('php' => 1, 'max' => 1,	'func'	=> 'sha256',		'preg' => '/\bsha.?256\.php/i'),
-	'sha512' =>	array('php' => 1, 'max' => 1,	'func'	=> 'sha512',		'preg' => '/\bsha.?512\.php/i'),
+	'sha256' =>	array('php' => 1, 'max' => 5.2,	'func'	=> 'sha256',		'preg' => '/\bsha.?256\.php/i'),
+	'sha512' =>	array('php' => 1, 'max' => 5.2,	'func'	=> 'sha512',		'preg' => '/\bsha.?512\.php/i'),
 	'hashtool' =>	array('php' => 1, 'max' => 5.5,	'func'	=> 'hash_pbkdf2',	'preg' => '/\bhashtool\.php/i')) as $key => $var)
    if(!isset($ext[$key]) and (!$pass or strstr($pass,$key))
 	and ($pass and strstr($pass,$key) or (!isset($var['min']) or $cfg['php'][3] >= $var['min']) and (!isset($var['max']) or $cfg['php'][3] < $var['max']))
@@ -1709,19 +1708,19 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
   return $ext;
  }
  else
-  return ($pass) ? errmsg('Keine Konfig-Datei',__FUNCTION__) : false;
+  return $pass ? errmsg('Keine Konfig-Datei',__FUNCTION__) : false;
 }
 function konfig2array($data) {				// FRITZ!Box-Konfig -> Array
  $config = array();
  if($data[0] == '*')
   dbug("Konvertiere Fritz!Konfig...");
  if($data[0] == '*' and preg_match_all('/^(?:\*{4}\s(.*?)\sCONFIGURATION\sEXPORT|(\w+)=(\S+))\s*$
-	|^\*{4}\s(?:CRYPTED)?(CFG|BIN|B64)FILE:(\S+)\s*?\r?\n(.*?)\r?\n^\*{4}\sEND\sOF\sFILE\s\*{4}\s*?$/msx',$data,$array)) {
+	|^\*{4}\s(?:CRYPTED)?(CFG|BIN|B64)FILE:(\S+)\s*?\r?\n(.*?)\r?\n^\*{4}\sEND\sOF\sFILE\s\*{4}\s*?($)/msx',$data,$array)) {
   dbug($array,4,'Konfig2Array-#');			// Debugdaten Speichern
   foreach($array[4] as $key => $var)
-   if(ifset($array[1][$key]))				// Routername
+   if($array[1][$key])					// Routername
     $config['Name'] = $array[1][$key];
-   elseif(ifset($array[2][$key]))			// Variablen
+   elseif($array[2][$key])				// Variablen
     $config[$array[2][$key]] = $array[3][$key];
    elseif(ifset($array[4][$key],'B64'))			// Base64 Data
     $config[$array[5][$key]] = base64_decode($array[6][$key]);
@@ -1738,14 +1737,14 @@ function konfig2array($data) {				// FRITZ!Box-Konfig -> Array
   if(count($array[0]) > 1)				// Ein oder Multi-Array
    foreach($array[0] as $var)				// Weitere Matches auf selber Ebene
     $config[] = call_user_func(__FUNCTION__,$var);
-  elseif(preg_match_all('/^\s{8}(?:(\w+)\s(?:=\s(?:([^\s"]+)|(".*?(?<!\\\\)"(?:,\s*)?));|(\{\s*$.*?^\s{8}\}))\s*$)$/msx',$data,$match)) {
+  elseif(preg_match_all('/^\s{8}(?:(\w+)\s(?:=\s(?:([^\s"]+)|(".*?(?<!\\\\)"(?:,\s*)?));|(\{\s*$.*?^\s{8}\}))\s*($))$/msx',$data,$match)) {
    dbug($match,4,'Konfig2Array-Sub-#');			// Debugdaten Speichern
    foreach($match[1] as $key => $var)			// Array durch arbeiten
-    if(ifset($match[2][$key]))				// Einfache Werte
+    if($match[2][$key])					// Einfache Werte
      $config[$var] = ($match[2][$key] == 'yes') ? true  : (($match[2][$key] == 'no') ? false : ((ifset($match[2][$key],'/^\d+(\.\d+)?$/')) ? (int)($match[2][$key]) : $match[2][$key]));
-    elseif(ifset($match[3][$key]) and preg_match_all('/"(.*?)(?<!\\\\)"/',$match[3][$key],$val))	// String(s)
+    elseif($match[3][$key] and preg_match_all('/"(.*?)(?<!\\\\)"/',$match[3][$key],$val))	// String(s)
      $config[$var] = str_replace('\"','"',(count($val[1]) > 1) ? $val[1] : $val[1][0]);
-    elseif(ifset($match[4][$key]))			// Verschachteltes Array
+    elseif($match[4][$key])				// Verschachteltes Array
      $config[$var] = call_user_func(__FUNCTION__,preg_replace('/^\s{8}/m','',$match[4][$key]));
   }
  }
@@ -1814,7 +1813,7 @@ function showaccessdata($data) {			// Die Kronjuwelen aus Konfig-Daten heraussuc
      $keys[3] = explode(',',$keys[2]);
      foreach($var[0] as $k => $v)
       if((preg_match('/\d+\s*$/',$k,$val) or $keys[1] == '+') and is_array($v)) {	// Neue Ebene gefunden
-       $name = ($val) ? false : $k;
+       $name = $val ? false : $k;
        foreach($keys[3] as $val)
         if($val[0] == '>' and preg_match('/(\w+)([<>])(\w+)/',$val,$va1) and ifset($var[0][$k][$va1[1]][$va1[3]]))	// Mit Reguläre Ausdrücke noch eine Ebene überspringen
          if($name === false)
@@ -1968,12 +1967,12 @@ function getcall($mode='call',$sid=0) {			// Anrufliste auslesen (mode: array,ca
  if($cfg['fiwa'] > 530 and $data = request('get','/fon_num/foncalls_list.lua',"sid=$sid&apply=&csv=")	// Download der Anrufliste
 	or $data = request('get','/cgi-bin/webcm',"getpage=../html/de/FRITZ!Box_Anrufliste.csv&sid=$sid")) {
   $sep = (preg_match('/^sep=(.+)/',$data[1],$var)) ? $var[1] : ';';
-  $psep = preg_quote($sep,'/');	 # 1	      23		      4			      5	       6		     7     8
+  $psep = preg_quote($sep,'/');
   if(preg_match_all("/^".($preg = "([0-4]$psep((0[1-9]|[12]\d|3[10])\.(0[1-9]|1[0-2])\.(?:20)?(\d\d)\s+([\d:]+)|[\w .:\/+-]+)($psep(.*?)){4,5})\s*$/")."m",$data[1],$array)) {
    dbug($array,4);
    if($mode == 'data')
     return $data[1];
-   foreach($array as $key => $var)					// Komplette Matchliste umdrehen
+   foreach($array as $key => $var)	// Komplette Matchliste umdrehen
     $array[$key] = array_reverse($var);
    $call = array();
    foreach($array[1] as $key => $var)
@@ -2091,9 +2090,9 @@ function gettraffic($sid=0) {				// Traffic-Zähler als array auslesen
 }
 function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste, Infos, Schalten (cmd:string/array, ain, set:array, sid)
  global $cfg;
- if($cmd == 'temp')							// temp: Temperatur entschlüsseln
+ if($cmd == 'temp')						// temp: Temperatur entschlüsseln
   $out = ($ain == 0 or $ain == 253) ? "aus" : (($ain == 1 or $ain == 254) ? "an" : (($ain == 2) ? 'um' : ($ain/2)."°C"));
- elseif($ain === true and is_array($cmd) and !$set) {			// Type STRING aus Array weitgehend in INT/FLOAT umwandeln
+ elseif($ain === true and is_array($cmd) and !$set) {		// Type STRING aus Array weitgehend in INT/FLOAT umwandeln
   foreach($cmd as $key => $var)
    $set[(preg_match('/^\d+$/',$key)) ? intval($key) : $key] = (is_array($var)) ? call_user_func(__FUNCTION__,$var,true)
 	: ((is_string($var) and preg_match('/^(?:(\d{1,7})|((?!0\.0$)\d{1,7}\.\d+))($)/',$var,$val))
@@ -2110,13 +2109,13 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
   $device = array();
   $hfu = array();
   if($xml = request('GET',$link,$parm."getdevicelistinfos") and preg_match_all('!<(device|group)\s([^>]+)>(.*?)</\1>!s',preg_replace('/[\r\n]+/','',$xml),$list)) {
-   if($cmd == 'xml')							// xml: Gebe ROH-Daten zurück
+   if($cmd == 'xml')						// xml: Gebe ROH-Daten zurück
     return $xml;
    dbug($xml,9);
    dbug($list,4);
-   foreach($list[2] as $k => $v) {					// Devices und Gruppen durchgehen
-    $device[$k] = xml2array($list[3][$k],false);			// Device Infos einlesen
-    if(preg_match_all('/([\w-]+)="([^"]+)"/',$v,$m))			// Device Attribute einlesen
+   foreach($list[2] as $k => $v) {				// Devices und Gruppen durchgehen
+    $device[$k] = xml2array($list[3][$k],false);		// Device Infos einlesen
+    if(preg_match_all('/([\w-]+)="([^"]+)"/',$v,$m))		// Device Attribute einlesen
      foreach($m[1] as $key => $var)
       $device[$k][$var] = $m[2][$key];
     if(ifset($device[$k]['functionbitmask']) and $val = $device[$k]['functionbitmask']) {	// Device Bitmaske entschlüsseln
@@ -2143,7 +2142,7 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
      if(ifset($var['interfaces']))
       $device[$k]['etsiunitinfo']['interfacename'] = preg_array('/^('.str_replace(',','|',$var['interfaces']).')$/',$types,3);
     }
-    if(isset($device[$k]['functionbitname'][2])) {			// Einstellbare Vorgabe-Farben ermitteln
+    if(isset($device[$k]['functionbitname'][2])) {		// Einstellbare Vorgabe-Farben ermitteln
      if($xml = request('GET',$link,$parm."getcolordefaults") and preg_match_all('/<hs\b[^>]*>.*?<\/hs>/s',$xml,$array))	// Farbwerte extrahieren
       foreach($array[0] as $var)
        if(is_array($val = xml2array($var,-1)) and $device[$k]['defaults']['hue'][$val['hs']['color'][0][-1]['hue']] = $val['hs']['name'][0])
@@ -2153,24 +2152,21 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
       $device[$k]['defaults']['temperature'] = $array[1];
     }
    }
-   $idx = array();							// ID-Index anlegen
+   $idx = array();						// ID-Index anlegen
    foreach($device as $key => $var)
     $idx[$var['id']] = $key;
-   foreach($hfu as $key => $var) {					// Doppelte HAN-FUN Units/Geräte zusammenlegen
+   foreach($hfu as $key => $var) {				// Doppelte HAN-FUN Units/Geräte zusammenlegen
     if((float)$device[$idx[$key]]['fwversion'] == 0)
      $device[$idx[$key]]['fwversion'] = $device[$idx[$var]]['fwversion'];
-#    $device[$idx[$key]]['functionbitmask'] |= $device[$idx[$var]]['functionbitname'];	// FunctionBits zusammen führen
-#    $device[$idx[$key]]['functionbitname'] = array_replace($device[$idx[$key]]['functionbitname'],$device[$idx[$var]]['functionbitname']);
-#    ksort($device[$idx[$key]]['functionbitname']);
-    $device[$idx[$key]]['link'] = $device[$idx[$var]];			// Kopie sichern
-    unset($device[$idx[$var]]);						// Device löschen
-    unset($hfu[$key]);							// Link zum Device löschen
+    $device[$idx[$key]]['link'] = $device[$idx[$var]];		// Kopie sichern
+    unset($device[$idx[$var]]);					// Device löschen
+    unset($hfu[$key]);						// Link zum Device löschen
    }
    dbug($device,9);
    $device = call_user_func(__FUNCTION__,$device,true);
    if(!$ain and $cmd == 'array')
     return $device;
-   if($ain) {								// Einzelnen Aktor Schalten oder auslesen
+   if($ain) {							// Einzelnen Aktor Schalten oder auslesen
     foreach($device as $v)
      if($ain == $v['id'] or preg_replace('/\W/','',strtoupper($ain)) == preg_replace('/\W/','',$v['identifier']) or strtolower($ain) == strtolower($v['name'])) {
       dbug("Aktor/Gruppe '$ain' gefunden",9);
@@ -2231,7 +2227,7 @@ Keine Ventilbewegung möglich
 Die Installation wird gerade vorbereitet
 Der Heizkörperregler ist im Installationsmodus und kann auf das Heizungsventil montiert werden
 Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifset($y[$x['errorcode']])) ? $y[$x['errorcode']] : "Unbekannt ($x[errorcode])") : "")."\n";
-      if(isset($ain['functionbitname'][2])) {				// Lampe
+      if(isset($ain['functionbitname'][2])) {			// Lampe
        $out .= "Lampe";
        if(ifset($ain['levelcontrol']) and $x = $ain['levelcontrol'])
         $out .= "|Helligkeit:|".($v = (isset($x['levelpercentage']) ? $x['levelpercentage'] : (isset($x['level']) ? $x['level']/2.55|0 : 'Unbekannt')))."%\n";
@@ -2256,7 +2252,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
         if(isset($ain['defaults']['temperature']))
          $out .= "|Temperaturwerte|".implode(", ",$ain['defaults']['temperature'])." (Kelvin)\n";
        }
-       if(isset($h) and isset($s) and isset($v)) {			// HSV in RGB umrechnen
+       if(isset($h) and isset($s) and isset($v)) {		// HSV in RGB umrechnen
         for($c = array(0,0,0), $i = 0; $i < 4; $i++)
          if(abs($h - $i * 120) < 120)
           $c[$i % 3] = 1 - ((max(60,abs($h - $i * 120)) - 60) / 60);
@@ -2265,7 +2261,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
         $out .= sprintf("|RGB-Farbwert:|#%02X%02X%02X\n",$c[0],$c[1],$c[2]);
        }
       }
-      if(ifset($ain['button'])) {					// Taster
+      if(ifset($ain['button'])) {				// Taster
        $array = (ifset($ain['button'][0])) ? $ain['button'] : array($ain['button']);
        foreach($array as $k => $v)
         $out .= "Schalter #".($k + 1)."|Name:|$v[name]
@@ -2341,8 +2337,8 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
          sleep(1);
         }
         dbug("Setze Helligkeit $val auf $ain[name]");
-        if(request('GET',$link,$parm."setlevel&level=$val$delay&ain=$aid"))		// Helligkeit setzen
-         $out = (($out) ? "$out und" : "$ain[name] wurde")." auf ".round($val/2.55|0)."% Helligkeit gesetzt";
+        if(request('GET',$link,$parm."setlevel&level=$val$delay&ain=$aid"))	// Helligkeit setzen
+         $out = ($out ? "$out und" : "$ain[name] wurde")." auf ".round($val/2.55|0)."% Helligkeit gesetzt";
        }
       }
       elseif(ifset($cmd,'/open|close|stop/i') and isset($ain['etsiunitinfo']['interfacename'][281]))	// Rollläden
@@ -2363,7 +2359,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
    }
    elseif($cmd == 'json')
     $out = (function_exists('json_encode')) ? json_encode(utf8($device,1))."\n" : errmsg("JSON_Encode von PHP {$cfg['php'][0]} ist fehlgeschlagen",__FUNCTION__);
-   else {								// Device-Liste zurückgeben
+   else {							// Device-Liste zurückgeben
     $list = array();
     $spar = array(0,0);
     foreach($device as $k => $v) {
@@ -2376,50 +2372,50 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
      }
      $list[$k]['Batterie'] = (isset($v['battery'])) ? ($spar[0] = "$v[battery]%") : "-";
      $val = "-";
-     if(ifset($v['temperature'])) {					// Temperatur
+     if(ifset($v['temperature'])) {				// Temperatur
       $x = $v['temperature'];
       $val = ($x['celsius']/10)."°C";
       if($x['offset'])
        $val .= " (".preg_replace('/^(?=\d)/','+',$x['offset']/10).")";
       $spar[1] = $val;
      }
-     elseif(ifset($v['hkr']) and ifset($v['hkr']['tist']))		// Alternative Möglichkeit über HKR
+     elseif(ifset($v['hkr']) and ifset($v['hkr']['tist']))	// Alternative Möglichkeit über HKR
       $val = call_user_func(__FUNCTION__,'temp',$v['hkr']['tist']);
      $list[$k]['Temperatur'] = $val;
-     $val = "offline";							// Status
+     $val = "offline";						// Status
      if($v['present']) {
-      if(isset($v['switch']['state'])) {				// Schaltsteckdose
+      if(isset($v['switch']['state'])) {			// Schaltsteckdose
        if(($val = ($v['switch']['state']) ? "an" : "aus") == 'on' and isset($v['powermeter']['power']))
         $val .= " (".($v['powermeter']['power']/1e3)."W)";
       }
-      elseif(isset($v['hkr']['tsoll']))					// Heizkörperregler
+      elseif(isset($v['hkr']['tsoll']))				// Heizkörperregler
        $val = call_user_func(__FUNCTION__,'temp',$v['hkr']['tsoll']);
-      elseif(isset($v['simpleonoff']['state']))				// Schaltlampe
+      elseif(isset($v['simpleonoff']['state']))			// Schaltlampe
        $val = ($v['simpleonoff']['state']) ? "an" : "aus";
       else
-       $val = "online";							// Unbekannt
+       $val = "online";						// Unbekannt
      }
      $list[$k]['Status'] = $val;
     }
-    if(!array_sum($spar))						// Unnütze Spalten einsparen
+    if(!array_sum($spar))					// Unnütze Spalten einsparen
      foreach($list as $key => $var) {
       if(!$spar[0])
        unset($list[$key]['Batterie']);
       if(!$spar[1])
        unset($list[$key]['Temperatur']);
      }
-    if($cmd == 'csv') {							// CSV-Ausgabe
+    if($cmd == 'csv') {						// CSV-Ausgabe
      $s = (ifset($set['csv'])) ? $set['csv'] : ";";
      $out = implode($s,array_keys($list[0]))."\n";
      foreach($list as $var)
       $out .= implode($s,preg_replace('/'.preg_quote($s,'/').'/','\\$0',$var))."\n";
     }
-    elseif($cmd == 'list') {						// Text-Ausgabe
+    elseif($cmd == 'list') {					// Text-Ausgabe
      $out = implode('|',array_keys($list[0]))."\n";
      foreach($list as $var)
       $out .= implode('|',preg_replace('/'.preg_quote('|','/').'/','\\$0',$var))."\n";
     }
-    else								// RAW-Ausgabe
+    else							// RAW-Ausgabe
      $out = $list;
    }
   }
@@ -2481,7 +2477,7 @@ function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
    @setlocale(LC_TIME,$cfg['slct']);
   $gz = (function_exists("gzopen") or function_exists("gzopen64")) ? true : false;	// ZLib Funktionen initialisieren
   foreach(explode(',','open,close,eof,file,gets,puts,read,write,seek,tell,encode,decode,deflate,inflate') as $key)
-   $cfg['zlib'][$key] = ($gz) ? ((function_exists("gz$key")) ? "gz$key" : ((function_exists("gz{$key}64")) ? "gz{$key}64" : 'init'))
+   $cfg['zlib'][$key] = $gz ? ((function_exists("gz$key")) ? "gz$key" : ((function_exists("gz{$key}64")) ? "gz{$key}64" : 'init'))
 	: ((function_exists($key)) ? $key : ((function_exists("f$key")) ? "f$key" : 'init'));
   if(!file_exists($var = realpath($cfg['usrcfg'])))
   foreach(array(".",$cfg['home'],$cfg['dir']) as $var)			// Benutzerkonfig suchen
@@ -2582,7 +2578,7 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
    $cfg['arg'] += $cfg['args'];			// Alle Argumente zusammenführen
   else
    $cfg['argn'] = false;			// Alten Parametermodus aktivieren
-  foreach($cfg['opts'] as $key => $var) {#######// Optionen auswerten und setzen
+  foreach($cfg['opts'] as $key => $var) {#=>	// Optionen auswerten und setzen
    $var = (is_array($var)) ? $var[0] : $var;	// Bei mehreren Argumenten, nur das erste benutzen - entspreche getArg("-$key")
    if($key == 'h')	// help
     $cfg['help'] = $var;
@@ -2850,7 +2846,7 @@ $self i -d" : ""));
        $array[$key] = "Unbekannt";
       $array[$key] = "$key||".$array[$key]."||$var";
      }
-     out(($array) ? "{{{tt}".implode("\n",$array)."}}" : "Keine Erweiterungen gefunden!");
+     out($array ? "{{{tt}".implode("\n",$array)."}}" : "Keine Erweiterungen gefunden!");
     }
     elseif($arg['e']) {					// Echo
      $var = getArg('str',array(),0) or $var = getArg(0,array());
@@ -2999,7 +2995,7 @@ $self fritz.box mode:anrufliste file:call_%G-%m-%d.csv -ch -lf" : "")."\n");
    $cfg['help'] = -1;
   $opts .= "AnrufListe:|-ch||Schreibt in der Datei ein CSV-Header
 |-cs:|[Seperator]|CSV-Separator festlegen (;)
-|-ft|[Strftime]|Eigenes Datumsformat
+|-ft:|[Strftime]|Eigenes Datumsformat
 |-lf||Schreibt die Daten als Logfile";
    }
    elseif($sid = (ifset($cfg['bsid'])) ? $cfg['bsid'] : login()) {
@@ -3122,7 +3118,7 @@ $self fritz.box e logs-%y%m%d.log alle -lf" : ""));
      $cfg['help'] = -1;
     $opts .= "Ereignisse:|-ch||Schreibt in der Datei ein CSV-Header
 |-cs:|[Seperator]|CSV-Separator festlegen ( )
-|-ft|[Strftime]|Eigenes Datumsformat
+|-ft:|[Strftime]|Eigenes Datumsformat
 |-lf||Schreibt die Daten als Logfile";
    }
    elseif($sid = (ifset($cfg['bsid'])) ? $cfg['bsid'] : login()) {	// Einloggen
@@ -3151,7 +3147,7 @@ $self fritz.box e logs-%y%m%d.log alle -lf" : ""));
        $date = (file_exists($file)) ? (($data = file_contents($file,-1024) and preg_match($preg[0],$data,$m)) ? strtotime("20$m[3]-$m[2]-$m[1] $m[4]") : 0) : 0;
        if(intval($key) > $date or intval($key) == $last) {
         $last = intval($key);
-        file_contents($file,(($ftime) ? strftime($ftime,$last) : "$var[0]$sep$var[1]")."$sep$var[2]\n",8);	// Ereignisse speichern
+        file_contents($file,($ftime ? strftime($ftime,$last) : "$var[0]$sep$var[1]")."$sep$var[2]\n",8);	// Ereignisse speichern
         $count++;
        }
       }
@@ -3169,14 +3165,14 @@ $self fritz.box e logs-%y%m%d.log alle -lf" : ""));
       $log = array();
       foreach($event as $key => $var)
        if(intval($key) > $date)
-        $log[] = (($ftime) ? strftime($ftime,intval($key)) : "$var[0]$sep$var[1]")."$sep$var[2]";
+        $log[] = ($ftime ? strftime($ftime,intval($key)) : "$var[0]$sep$var[1]")."$sep$var[2]";
       if($count = count($log))
        file_contents($file,implode("\n",$log)."\n",8);			// Ereignisse speichern
      }
      elseif($event) {							// Ereignisse auf den Bildschirm ausgeben
       $val = "";
       foreach($event as $key => $var)
-       $val .= (($ftime) ? strftime($ftime,intval($key)) : "$var[0] $var[1]")."|$var[2]\n";
+       $val .= ($ftime ? strftime($ftime,intval($key)) : "$var[0] $var[1]")."|$var[2]\n";
       out("{{{tt}$val}}");
      }
      if($count)
@@ -3257,13 +3253,13 @@ $self k fdc if:fb7530_nopass.export of:fb7530_decrypt.export pass:K175.678.30.00
          out(errmsg(0,'cfgdecrypt') || errmsg(0,'cfgexdport') || errmsg(0,'request'));
        }
        elseif(!ifset($data))					// Export direkt File
-        out(cfgexport(($file) ? $file : true,$pass) ? "Konfiguation wurde erfolgreich exportiert" : errmsg(0,'request'));
+        out(cfgexport($file ? $file : true,$pass) ? "Konfiguation wurde erfolgreich exportiert" : errmsg(0,'request'));
        else
         out(($var = errmsg(0,'request')) ? $var : "Keine Konfig erhalten - Möglichlichweise ist noch die Sicherheits-Bestätigungsfunktion aktiviert?");
       }
       elseif($mode[6]) {					// Extrakt
        if($data = cfgexport('array',$pass) and $data[1]) {	// Konfigdaten holen
-        $mod = ($file) ? ((preg_match($cfg['ptar'],$file,$var)) ? (($cfg['bz'] and ifset($var[3])) ? 4 : ((ifset($var[2])) ? 3 : 2)) : 1) : 0;
+        $mod = $file ? ((preg_match($cfg['ptar'],$file,$var)) ? (($cfg['bz'] and ifset($var[3])) ? 4 : ((ifset($var[2])) ? 3 : 2)) : 1) : 0;
         if($mod == 1)
          makedir($file);					// Verzeichnis erstellen
         if($mode[7] and $pass and $data[2] = cfgdecrypt($data[1],$pass,$sid))	// Konfig Entschlüsseln
@@ -3294,7 +3290,7 @@ $self k fdc if:fb7530_nopass.export of:fb7530_decrypt.export pass:K175.678.30.00
     elseif($mode[8] and !$mode[10] and !$mode[11] and (preg_match($cfg['ptar'],$file,$val) and is_file($file) or is_dir($file))) {	// Converter-Modus Dir/Tar -> File
      if($val)
       $file = tar2array($file);
-     out(($file) ? (($data = cfgmake($file,$mode[9],$save)) ? (($save) ? $data : cfginfo($data)) : "Kein Konfig Export-Archiv/Verzeichnis angegeben") : errmsg(0,'tar2array'));
+     out($file ? (($data = cfgmake($file,$mode[9],$save)) ? ($save ? $data : cfginfo($data)) : "Kein Konfig Export-Archiv/Verzeichnis angegeben") : errmsg(0,'tar2array'));
     }
     elseif($mode[8] and $mode[10] and !$mode[11] and $pass and is_file($file) and $data = (preg_match($cfg['ptar'],$file)) ? cfgmake(tar2array($file)) : file_contents($file)) {	// Kennwörter Entschlüsseln
      if(preg_match('/^\*{4} .*? CONFIGURATION EXPORT/',$data)) {
@@ -3303,7 +3299,7 @@ $self k fdc if:fb7530_nopass.export of:fb7530_decrypt.export pass:K175.678.30.00
         $cfg['errmute'] = true;							// Fehlermeldungen pausieren
         dbug("Lese Password-Liste: $pass");
        }
-       while($pwd = ($fp) ? $cfg['zlib']['gets']($fp,$cfg['sbuf']) : $pass)	// Password-Argument oder Passwordliste durchgehen
+       while($pwd = $fp ? $cfg['zlib']['gets']($fp,$cfg['sbuf']) : $pass)	// Password-Argument oder Passwordliste durchgehen
         if($pass = false or $pwd = preg_replace('/[\r\n]+$/','',$pwd)) {	// Password von cr/lf bereinigen
          dbug(".",0,10);
          if(isset($cfg['error']['cfgdecrypt']))					// Alte Fehlermeldung entfernen
@@ -3403,26 +3399,27 @@ $self fritz.box logout -s:0123456789abcdef" : ""));
     if(!$cfg['help'] or $cfg['help'] === true)
      $cfg['help'] = -1;
    }
-   elseif(preg_match('/l(?:og)?(?:(in?)(-?t(?:est)?)?|(o(?:ut)?))/i',$val['lio'],$var)) {
-    if(ifset($var[1]) and !ifset($cfg['sid'])) {		// Login (User/Pass)
+   elseif(preg_match('/^l(?:og)?(?:(in?)(-?t(?:est)?)?|(o(?:ut)?))($)/i',$val['lio'],$var)) {
+    if($var[1] and !ifset($cfg['sid'])) {			// Login (User/Pass)
+     if($cfg['dbug'] === true)
+      $cfg['dbug'] = 513;
      $sid = login();
-     if(ifset($var[2])) {					// Test
+     if($var[2])						// Test
       if($sid) {
        logout($cfg['sid']);
        out("Login war erfolgreich");
       }
       else
        out("Login ist fehlgeschlagen");
-     }
      else {
       if($file = getArg('file'))
        file_contents($file,serialize(preg_array('/^(host|port|sock|fiwa|sid)$/',$cfg,3)));
       out($sid);
      }
     }
-    elseif(ifset($var[3]) and ifset($cfg['sid']))		// Logout
+    elseif($var[3] and ifset($cfg['sid']))			// Logout
      logout($cfg['sid']);
-    elseif(ifset($cfg['sid']))					// Login (SID)
+    elseif($cfg['sid'])						// Login (SID)
      out(login(0,0,0,$cfg['sid']));
    }
   }
@@ -3552,7 +3549,7 @@ $self sd file:support.txt func:support.tar" : ""));
        file_contents((!preg_match($cfg['ptar'],$file) and substr($file,-1) != '/') ? $file : ((preg_match('/filename=(["\']?)(.*?)\1/i',$data['Content-Disposition'],$var))
         ? preg_replace('/[?\\\\\/<*>:"]+/','_',$var[2]) : "Supportdaten.txt"),$data[1]);
      }
-     elseif(supportdata(($file) ? $file : './',$tm))
+     elseif(supportdata($file ? $file : './',$tm))
       out("Supportdaten wurden erfolgreich gespeichert");
      else
       out(errmsg(0,'supportdata'));
@@ -3777,14 +3774,14 @@ $self fritz.box wh . -pw:geheim" : ""));
    $plug = preg_replace("!^.*?$cfg[fbtm]$!",'$1',$file);
    $array = array();
    $err = "";
-   if($var = file_contents($file) and preg_match('/\$meta\s*=\s*\'(\{(?:[^\']|(?<!\\\\)\')+\})\';/',$var,$var)) {// JSON Plugininfo lesen
+   if($var = file_contents($file) and preg_match('/\$meta\s*=\s*\'(\{(?:[^\'\n]+|(?<!\\\\)\')+\})\';/',$var,$var)) {// JSON Plugininfo lesen
     if(is_callable('json_decode'))
      $array = json_decode(utf8($var[1],1),true);
-    elseif(preg_match_all('/"?([\w-]+)"?\s*:\s*("((?:[^"]|(?<!\\\\"))+)"|[\d.]+|true|false|null)/',$var[1],$var))// Simple-JSON Decodieren
+    elseif(preg_match_all('/"?([\w-]+)"?\s*:\s*("((?:[^"\n]+|(?<!\\\\)")+)"|[\d.]+|true|false|null)/',$var[1],$var))// Simple-JSON Decodieren
      foreach($var[1] as $k => $v)
       $array[$v] = ($var[3][$k]) ? str_replace('\\"','"',$var[3][$k]) : $var[2][$k];
     else
-     $err = "Meta-Variable ist fehlerhaft und konnte nicht decodiert werden!";
+     $err = "enthält eine fehlerhafte Meta-Variable, die nicht decodiert werden konnte!";
     if(ifset($array['php']) and (float)phpversion() < (float)$array['php'])
      $err = "benötigt mindestens PHP $array[php]!";
     elseif(ifset($array['fbt']) and $cfg['ver'][10] < (float)$array['fbt'])
@@ -3797,7 +3794,7 @@ $self fritz.box wh . -pw:geheim" : ""));
      dbug("Lade Pluginvoreinstellungen");
      extract($cfg['plugin'][$var]);		// Konfiguration bereitstellen
     }
-    unset($cfg['plugin']);			// Alle anderen Voreinstellungen löschen
+    unset($cfg['plugin']);			// Alle anderen Voreinstellungen löschen!
     include $file;
    }
    if(ifset($cfg['error']))
@@ -3821,11 +3818,13 @@ $self plugin fbtp_test.php" : ""));
     $opts .= "PlugIn:|-pp:|[Path]|Alternativen Plugin-Path setzen";
     if($array = listDir("/$cfg[fbtm]\s*$/i",array_merge($cfg['fbta'],array(str_replace('\\','/',(file_exists($file) and is_dir($file)) ? preg_replace('![\\\\/]+$!','',$file) : "."))),5)) {
      $plugins = "";
+     if($cfg['os'] == 'winnt')				// Gross/Kleinschreibung bei Windows ignorieren
+      $array = array_unique($array);
      foreach($array as $file => $v)
       if($data = file_contents($file) and preg_match('/\$plugin\s*=\s*([\'"])(.*?(?:('.preg_quote((preg_match("/$cfg[fbtm]\s*$/i",$file,$var)) ? $var[1] : basename($file),'/')
 	.')\s+([\d.]+)\s+)?.*?)\1;[^$]*(?:\$info\s*=\s*([\'"])(.*?)\5;)?/i',$data,$var) and $data = preg_replace('/\|/','\|',$var))
        $plugins .= "$data[3]|$data[4]|$data[6]\n";
-     out(($plugins) ? "\nVorhandene Plugins: (WARNUNG: Es gibt KEINE Prüfung auf Malware!)\n{{{tt}$plugins}}\n" : "Keine gültigen Plugins gefunden!",2);
+     out($plugins ? "\nVorhandene Plugins: (WARNUNG: Es gibt KEINE Prüfung auf Malware!)\n{{{tt}$plugins}}\n" : "Keine gültigen Plugins gefunden!",2);
     }
     else
      out("Keine Plugins gefunden!");
