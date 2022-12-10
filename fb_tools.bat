@@ -12,7 +12,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.32 (c) GPL 01.12.2022 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.33 (c) GPL 10.12.2022 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -180,6 +180,8 @@ function utf8($str,$mode=0) {				// UTF-8 Tool mode: Bit0 -> 0:decode 1:encode
 function file_contents($file,$data=false,$mode=false) {	// (Gepackte) Datei lesen/schreiben|mode: Bit1 -> Lock, Bit3 -> Append
  global $cfg;
  if(is_string($data)) {						// Datei schreiben
+  if($file == ':')						// Bei nur ":" nichts schreiben
+   return true;
   if(strpos($file,'%') !== false)				// strftime auflösen
    $file = @strftime($file);
   if(is_bool($mode) and !$mode)
@@ -473,9 +475,9 @@ function getArg($name=false,$preg=false,$arg=null) {	// Nächsten Parameter holen
  }
  return (is_null($arg) or !$arg and (is_array($arg) or is_string($arg) and is_bool($arg))) ? false : $cfg['argk'][$name] = ((is_array($preg)) ? (array)$arg : $arg);	// Vorgabe oder false zurückgeben
 }
-function out($str,$mode=0,$lf="\n") {			// Textconvertierung vor der ausgabe (mode: 0 -> echo / 1 -> noautolf / 2 -> debug)
+function out($str,$mode=0,$lf=PHP_EOL) {		// Textconvertierung vor der ausgabe (mode: 0 -> echo / 1 -> noautolf / 2 -> debug)
  global $cfg;
- $cp = (ifset($cfg['char'])) ? (array)$cfg['char'] : array('c' => 1);
+ $cp = ifset($cfg['char']) ? (array)$cfg['char'] : array('c' => 1);
  if(ifset($cp['n']))						// Char:none
   return "";							// Keine Ausgabe
  if(is_array($str))
@@ -497,20 +499,22 @@ function out($str,$mode=0,$lf="\n") {			// Textconvertierung vor der ausgabe (mo
    $str = utf8($str,3);						// UTF8
   elseif(ifset($cp['h']) and preg_match_all('/(.)([\da-z#]+)/','&amp<lt>gt"quot\'#39äaumlöoumlüuumlßszligÄAumlÖOumlÜUuml',$m))
    $str = strtr($str,array_combine($m[1],preg_replace('/.+/','&$0;',$m[2])));	// HTML
-  elseif((ifset($cp['c']) or ifset($cp['l']) or !ifset($cp['a'])) and preg_match_all('/([^ -~]+)([ -~]+)/','¡!£GBPŠ|§\\Sš"©(c)«<<¬-®(R)º°\'¯^±+-²2³3Ž\'µu¶I·\''
+  elseif((ifset($cp['c']) or ifset($cp['l']) or ifset($cp['r']) or !ifset($cp['a']))
+	and preg_match_all('/([^ -~]+)([ -~]+)/','¡!£GBPŠ|§\\Sš"©(c)«<<¬-®(R)º°\'¯^±+-²2³3Ž\'µu¶I·\''
 	.'ž.¹1»>>Œ1/4œ1/2Ÿ3/4¿?ÆAEÄAeÖOeÜUeæäaeöoeüueßssÀÁÂÃÅAÇCÈÉÊËEÌÍÎÏIÐDÑNÒÓÔÕØOÙÚÛUÝ¥YÞpàáâãåªaç¢cèéêëeìíîïiñnðòóôõø€oùúûuþPýÿy×x÷:',$m)) {
    $a = array();						// 7 Bit ASCII
    foreach($m[1] as $key => $var)
     for($b=0; $b < strlen($var); $b++)
      $a[$var[$b]] = $m[2][$key];
    $str = strtr(utf8($str),$a);
-   if(ifset($cp['l']) and preg_match_all('/([a-z\d])(.)|(.)(..)/i','1I2Z3E4A5S6G7T8B9g0Oa4A4b8B8c<C(e3E3g6G6h#H#i!I!l1L1o0O0q9Q9s5S5t7T7x+X+z2Z2',$m)
-	and preg_match_all('/(.)(.+)/',implode("\n",$m[0]),$m))
-    $str = strtr($str,array_combine($m[1],$m[2]));
   }
   else								// Ansi
    $str = utf8($str);
-  $str = textTable($str,-1);
+  $str = textTable($str,-1);					// Tabelle im String
+  if($var = ifset($cp['l'],"") and preg_match_all('/([a-z\d])(.)/i','1I2Z3E4A5S6G7T8B9g0Oa4A4b8B8e3E3g6G6l1L1o0O0q9Q9s5S5t7T7z2Z2'.(is_numeric($var) ? '' : 'c<C(h#H#i!I!x+X+'),$m))
+   $str = strtr($str,array_combine($m[1],$m[2]));
+  elseif(ifset($cp['r']))
+   $str = str_rot13($str);
   if($col = (int)$cfg['wrap'] and --$col) {			// My WordWrap
 #   $str = wordwrap($str,$cfg['wrap']-1,$lf,true);
    $esc = array();						// Mutibytes Entwerten
@@ -531,7 +535,7 @@ function out($str,$mode=0,$lf="\n") {			// Textconvertierung vor der ausgabe (mo
      $spc = 0;
      $m[1] = "";
     }
-    $str .= preg_replace(array("/^/","/\x0b/"),array($m[1],"\n$m[1]"),wordwrap($m[2],$col-$spc,"\x0b",true));
+    $str .= preg_replace(array("/^/","/\x0b/"),array($m[1],"$lf$m[1]"),wordwrap($m[2],$col-$spc,"\x0b",true));
     $pos += strlen($m[0]);
    }
    $m = 0;							// Entwertete Zeichen wieder zurückholen
@@ -1134,7 +1138,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
     $head[$m[1]] = "Basic ".base64_encode(implode(":",$head));		// Absolut unknackbar ;-)
     $cfg['auth'] = $head;
    }
-   elseif($m[1] == 'digest' and preg_match_all('/(\w+)\s*=\s*(\\\\?["\']?)(.*?)\2(,\s*|\s*$)/',$m[2],$m)) {	// HTTP Auth Digest
+   elseif($m[1] == 'digest' and preg_match_all('/(\w+)\s*=\s*(\\\\?["\']?)(.*?)\2(,\s*|\s*$)/',$m[2],$m)) {// HTTP Auth Digest
     dbug($m,4);
     $head = array_merge(array(
 	'username' => $body['user'],
@@ -1151,7 +1155,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
    elseif(isset($head['username'])) {					// HTTP Auth Digest
     $head['nc'] = str_pad(intval($head['nc']) + 1,8,0,STR_PAD_LEFT);	// Zähler erhöhen
     $head['uri'] = $page;						// Aktuelle Seite
-    $hash = (ifset($head['algorithm'])) ? strtolower(str_replace('-','',$head['algorithm'])) : 'md5';	// Hash Methode festlegen
+    $hash = (ifset($head['algorithm'])) ? strtolower(str_replace('-','',$head['algorithm'])) : 'md5';// Hash Methode festlegen
     if($head['response'] = hash($hash,hash($hash,"$head[username]:$head[realm]:$body[pass]")
 	.":$head[nonce]:$head[nc]:$head[cnonce]:$head[qop]:".hash($hash,strtoupper(preg_replace('/-.*/','',$body['method'])).":$page"))) {
      $cfg['auth'] = $head;	// Werte sichern
@@ -1185,9 +1189,9 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
   $head = $cfg['head'];
  if($mode = preg_match('/^(\w+)(?:-(.+))?/',$method,$var)) {
   $method = strtoupper($var[1]);
-  $mode = (isset($var[2])) ? $var[2] : (($var[1] == strtolower($var[1])) ? 'array' : false);	// Result-Modus festlegen
+  $mode = (isset($var[2])) ? $var[2] : (($var[1] == strtolower($var[1])) ? 'array' : false);// Result-Modus festlegen
  }
- $arg = array_flip(explode(',','method,mode,sock,host,port,page,head,body,user,pass'));	// Parameter sichern
+ $arg = array_flip(explode(',','method,mode,sock,host,port,page,head,body,user,pass'));// Parameter sichern
  foreach($arg as $key => $var)
   $arg[$key] = $$key;
  $http = $sock;
@@ -1212,7 +1216,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
 	and $fp = @stream_socket_client(($sock ? $sock : "tcp://")."$host:$port",$errnr,$errstr,$cfg['tout'],
 	STREAM_CLIENT_CONNECT,stream_context_create((ifset($http,'/auto|https/i'))
 	? array('ssl' => array('verify_peer' => false, 'verify_peer_name' => false)) : array()))
-	or $fp = @fsockopen($sock.$host,$port,$errnr,$errstr,$cfg['tout'])) {	// Verbindung aufbauen
+	or $fp = @fsockopen($sock.$host,$port,$errnr,$errstr,$cfg['tout'])) {// Verbindung aufbauen
   if($cfg['tout'])
    stream_set_timeout($fp,$cfg['tout']);		// Timeout setzen
 //  stream_set_blocking($fp,0);
@@ -1266,11 +1270,18 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
    $head['Authorization'] = $auth;
   if(!isset($head['connection']))			// Connection zum Header hinzufügen
    $head['connection'] = "close";
-  foreach($head as $key => $var)			// Header vorbereiten
-   $head[$key] = ucwords($key,'-').": $var";
+  foreach($head as $key => $var) {			// Header vorbereiten
+   $k = $key;
+   if($cfg['php'][3] > 5.3)
+    $k = ucwords($key,'-');
+   elseif(preg_match_all('/(?<=^|-)[a-z]/',$k,$m,PREG_OFFSET_CAPTURE))	// ucwords für PHP 5.3 und älter
+    for($a=count($m[0])-1; $a >= 0; $a--)
+     $k = substr_replace($key,strtoupper($m[0][$a][0]),$m[0][$a][1],strlen($m[0][$a][0]));
+   $head[$key] = "$k: $var";
+  }
   $sp = preg_match('/^(?:save|down(?:load)?):(.*?(\.gz)?)$/i',$mode,$file);
   $head = "HTTP/1.1\r\n".implode("\r\n",$head)."\r\n";	// Header Finalisieren
-  dbug("$method $page".(($cfg['dbug'] & 1<<7) ? " $head$body\n\n" : ''),5,__FUNCTION__);	// Debug Request
+  dbug("$method $page".(($cfg['dbug'] & 1<<7) ? " $head$body\n\n" : ''),5,__FUNCTION__);// Debug Request
   fwrite($fp,"$method $page $head$body");		// Request Absenden
   if($mode == 'putonly')				// Nur Upload durchführen
    return fclose($fp);
@@ -1280,7 +1291,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
    $header .= $b;
    if(preg_match('/^([\w-]+):\s*(.*)$/',$a,$b))
     $head[ucwords($b[1])] = $b[2];
-   elseif(preg_match('!^HTTP/[\d.]+\s*(\d+)\s*(.+?)\s*$!im',$a,$b)) {	// HTTP_Code abfangen
+   elseif(preg_match('!^HTTP/[\d.]+\s*(\d+)\s*(.+?)\s*$!im',$a,$b)) {// HTTP_Code abfangen
     $head[] = $a;
     $head['HTTP_Code'] = $b[1];	// Error-Code
     $head['HTTP_Info'] = $b[2];	// Error-Name
@@ -1298,7 +1309,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
   if($head['HTTP_Code'] >= 400) {			// Blacklist erkennen
    fclose($fp);
    if($head['HTTP_Code'] == 401 and !isset($arg['head']['Authorization']) and isset($head['WWW-Authenticate'])
-	and $auth = call_user_func(__FUNCTION__,0,$page,$arg,$head['WWW-Authenticate'])) {	// HTTP Auth
+	and $auth = call_user_func(__FUNCTION__,0,$page,$arg,$head['WWW-Authenticate'])) {// HTTP Auth
     $arg['head']['Authorization'] = $auth;
     return call_user_func(__FUNCTION__,$arg);
    }
@@ -1364,7 +1375,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
     return errmsg("8:Download abgebrochen: Keine Daten erhalten",__FUNCTION__);
   }
   else {						// Daten nur lesen
-   if(preg_match('/^seek:([-+]?)(\d+)(?:-(\d+))?$/i',$mode,$var)) {	// Nur einen Teil lesen (Seek:-+<offset>-<size>)
+   if(preg_match('/^seek:([-+]?)(\d+)(?:-(\d+))?$/i',$mode,$var)) {// Nur einen Teil lesen (Seek:-+<offset>-<size>)
     fseek($fp,intval($var[2]),(ifset($var[1])) ? SEEK_CUR : SEEK_SET);
     if(ifset($var[3]))
      $size = intval($var[3]);
@@ -1392,7 +1403,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
    dbug($meta,7,'Stream-Metadata');
   fclose($fp);
   dbug("\n",6,8);					// Download-Anzeige abschließen
-  dbug((($cfg['dbug'] & 1<<7) ? "$header$rp" : preg_replace('/\n.*$/s','',"$header\n$rp"))."\n\n",6,__FUNCTION__);	// Debug Response
+  dbug((($cfg['dbug'] & 1<<7) ? "$header$rp" : preg_replace('/\n.*$/s','',"$header\n$rp"))."\n\n",6,__FUNCTION__);// Debug Response
   $cfg['body'] = $rp;					// Download-Content in Globale Variable sichern
   if($mode == 'array') {				// Ausgabe mit HTTP-Header
    $fp = $head;
@@ -1570,7 +1581,7 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
     dbug("Zwei-Faktor-Authentisierung ist nicht erforderlich!");
    else
     dbug("Zwei-Faktor-Authentisierung konnte nicht initiiert werden!");
-   if($done or isset($cfg['opts']['f']) and $cfg['opts']['f']) // 2FA war erfolgreich oder wurde mit -f erzungen
+   if($done or isset($cfg['opts']['f']) and $cfg['opts']['f']) // 2FA war erfolgreich oder wurde mit -f erzwungen
     $cfg['2fa'] = $done;
    else {						// Fehlschlag
     logout($sid);
@@ -1697,7 +1708,7 @@ function boxinfo($data=false,$mode=false) {		// jason_boxinfo.xml / juis_boxinfo
   if($cfg['fiwa'] > 723) {					// Erweitere Daten aus login_sid.lua auslesen
    if($rp = request('GET','/login_sid.lua') and preg_match_all('!<(User)([^>]*)>([ \w,.-]+)</\1>!i',$rp,$user)) {	// XML-Login
     $body['login_sid.xml'] = $cfg['http'] + array(1 => $rp);
-    if($var = ifset($rp,'/<(BlockTime)>(\d+)<\/\1>/i') and $var[2])	// Ist immer 0???
+    if($var = ifset($rp,'/<(BlockTime)>(\d+)<\/\1>/i') and $var[2])// Ist immer 0?
     $array['blocktime'] = "Sperrzeit|$var[2] Sekunden";
     if(count($user[3]) > 1 and ($last = preg_array('/./',$user[2],4)) !== false)
      $array['lastuser'] = "Letzter Benutzer|".$user[3][$last];
@@ -1705,17 +1716,17 @@ function boxinfo($data=false,$mode=false) {		// jason_boxinfo.xml / juis_boxinfo
    }
    else
     $user = false;
-   if($rp = request('GET','/nas/api/login.lua') and $js = json2array($rp) and $flag = ifset($js['session'],true)) {		// NAS-Login
+   if($rp = request('GET','/nas/api/login.lua') and $js = json2array($rp) and $flag = ifset($js['session'],true)) {	// NAS-Login
     $body['login_nas.json'] = $cfg['http'] + array(1 => $rp);
     $flag = $js['session'];
-    if($a = ifset($js['session']['activeUsers'],true) and (!$user or array_diff($user[3],$a) or array_diff($a,$user[3])))	// NAS-User
+    if($a = ifset($js['session']['activeUsers'],true) and (!$user or array_diff($user[3],$a) or array_diff($a,$user[3])))// NAS-User
      $array['nas'] = "Benutzer (NAS)|".implode(", ",$a);
    }
-   if($rp = request('GET','/myfritz/api/login.lua') and $js = json2array($rp) and $b = ifset($js['session'],true)) {		// MyFritz-Login
+   if($rp = request('GET','/myfritz/api/login.lua') and $js = json2array($rp) and $b = ifset($js['session'],true)) {	// MyFritz-Login
     $body['login_myfritz.json'] = $cfg['http'] + array(1 => $rp);
     $flag += $b;
     if($b = ifset($js['session']['activeUsers'],true) and (!ifset($user) or array_diff($user[3],$b) or array_diff($b,$user[3]))
-	and (!ifset($a) or array_diff($a,$b) or array_diff($b,$a)))		// MyFritz-User
+	and (!ifset($a) or array_diff($a,$b) or array_diff($b,$a)))							// MyFritz-User
      $array['myfritz'] = "Benutzer (MyFritz)|".implode(", ",$b);
    }
    if(isset($array['admin']) and !isset($array['myfritz']) and !isset($array['nas']))
@@ -1729,12 +1740,12 @@ function boxinfo($data=false,$mode=false) {		// jason_boxinfo.xml / juis_boxinfo
     $flags .= ", Assistent beim Start";
    if(isset($flag['nasActive']))
     $flags .= ", NAS ist a".($flag['nasActive'] ? "n" : "us");
-   if($key = ifset($flag['viewMode']))
+   if($key = ifset($flag['viewMode'],""))
     $flags .= ", ".(($key == "loginOnlyWithPwd") ? "Login nur mit Kennwort" : "Benutzer-Login" );
-   if($key = ifset($flag['migratedUser']))
+   if($key = ifset($flag['migratedUser'],""))
     $array['migrated'] = "Migrierter Benutzer|$key";
    if($flags)
-    $array['Flags'] = (ifset($array['Flags'])) ? $array['Flags'].$flags : substr($flags,2);
+    $array['Flags'] = ifset($array['Flags']) ? $array['Flags'].$flags : substr($flags,2);
   }
   if($date)
    $array['Boxtime'] = 'Aktuelle Uhrzeit|'.date('d.m.Y H:i:s',strtotime($date));
@@ -1821,6 +1832,8 @@ function saverpdata($file,$data,$name) {		// HTTP-Downloads in Datei speichern
   $dir = "./";
   $file = "";
  }
+ elseif($file == ':')							// Es soll nichts geschrieben werden
+  return true;
  elseif(file_exists($file) and is_dir($file)) {				// file ist ein Verzechnis
   $dir = str_replace('\\','/',realpath($file))."/";
   $file = false;
@@ -1946,7 +1959,7 @@ function dial($dial,$fon=false,$sid=0) {		// Wahlhilfe
   dbug("Dial: ".($dial ? "Wähle $dial" : "Auflegen"));
   request((($cfg['fiwa'] >= 708) ? 'POST' : 'GET'),"/fon_num/fonbook_list.lua",($dial ? "dial=$rdial" : "hangup=&orig_port=$fon").$sid);
  }
- else {
+ else {	// Classic
   request('POST',"/cgi-bin/webcm","telcfg:settings/UseClickToDial=1"
 	.($dial ? "&telcfg:command/Dial=$rdial" : "&telcfg:command/Hangup=")
 	.($fon ? "&telcfg:settings/DialPort=$fon" : "").$sid);
@@ -2022,7 +2035,7 @@ function cfginfo($data,$mode=0,$file='',$text=false) {	// Konfiguration in Einze
   elseif($mode == 5)
    $zip = array();
   $fp = ($mode < 5 and $mode >= 2 and $file) ? (($mode == 3) ? $cfg['zlib']['open']($file,'w'.$cfg['zlib']['mode']) : call_user_func(($mode == 4) ? 'bzopen' : 'fopen',$file,'w')) : false;	// tar/tgz initialisieren
-  foreach($array[3] as $key => $var)			// Config-Dateien aufteilen
+  foreach($array[3] as $key => $var)		// Config-Dateien aufteilen
    if($var) {
     if($array[3][$key] == 'CFG') {
      $bin = preg_replace('/\r|\\\\(?=\\\\)/','',$array[5][$key]);
@@ -2061,7 +2074,7 @@ function cfginfo($data,$mode=0,$file='',$text=false) {	// Konfiguration in Einze
    fwrite($fp,data2tar($name,$data,$vars['Date']));
   elseif($mode >= 1)
    file_contents($name,$data);
-  if($text) {						// Zugangsdaten sichern
+  if($text) {					// Zugangsdaten sichern
    $name = "zugangsdaten.txt";
    $list[] = array("TXT",$name,number_format(strlen($text),0,",","."));
   if($mode == 5)
@@ -2077,7 +2090,7 @@ function cfginfo($data,$mode=0,$file='',$text=false) {	// Konfiguration in Einze
   }
   if($mode == 5 and $zip = data2zip($zip))
     file_contents($file,$zip);
-  elseif($fp) {						// tar/tgz finalisieren
+  elseif($fp) {					// tar/tgz finalisieren
    $data = str_repeat("\0",512);
    if($mode == 4) {
     bzwrite($fp,$data);
@@ -2972,7 +2985,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
        $delay = "&duration=".((ifset($set['delay'])) ? $set['delay'] : 0);
        if($hsv = ifset($set['hsv'],'/\d+/a'))				// HSV-Angaben
         foreach($xxx = array_combine(array('hue','sat','val'),array_pad($hsv[0],3,0)) as $key => $var)
-         $$key = round($var * (($a++) ? 2.55 : 0));
+         $$key = round($var * (($a++) ? 2.55 : 1));
        if($var = ifset($set['color'],'/^(?:(warm)|(neutral)|(cold|kalt)|([\w\s]*?))([1-3]?)($)/ui') or $var = ifset($set['color'],'/(^)()()([\w\säöüßÄÖÜ]+)([1-3]?)($)/'))
         if($var[1] or $var[2] or $var[3])
          $kel = $ain['defaults']['temperature'][(($var[1]) ? 0 : (($var[2]) ? 3 : (($var[3]) ? 6 : 0))) + ($var[5] ? $var[5]-1 : 0)];
@@ -3386,7 +3399,7 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
 
 # Char ermitteln und festlegen
  if(ifset($cfg['char'],'auto')) {
-  if(preg_match('/(13)[73]((\1)37)/',date('dnHi'),$var))
+  if(!ifset($cfg['cron']) and preg_match('/(13)[73]((\1)37)/',date('dnHi'),$var))
    $cfg['char'] = $var[2];
   elseif(ifset($char))
    $cfg['char'] = $char;
@@ -3400,8 +3413,10 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
   else
    $cfg['char'] = '7bit';
  }
- $cfg['char'] = ($var = '(?:c(?:odepage|p))?' and $val = ifset($cfg['char'],"/^(?:(?P<d>$var(437|85[08])|dos|oem)|(?P<a>$var(1252|851|28591)|iso.?8859.?1|ansi)|(?P<m>$var(?:1250|852|28952)|iso.?8859.?2)"
-	."|(?P<c>{$var}65000|7bit|asc(ii)?|utf-?7)|(?P<u>{$var}65001|utf-?8)|(?P<h>x?html?)|(?P<l>\x31\x33{2}\x37)|(?P<n>auto|none))$/i")) ? $val : array(0 => "char ($cfg[char])", 'c' => 1);
+ $cfg['char'] = ($var = '(?:c(?:odepage|p))?'
+	and $val = ifset($cfg['char'],"/^(?:(?P<d>$var(437|85[08])|dos|oem)|(?P<a>$var(1252|851|28591)|iso.?8859.?1|ansi)|(?P<m>$var(?:1250|852|28952)|iso.?8859.?2)"
+	."|(?P<c>{$var}65000|7bit|asc(ii)?|utf-?7)|(?P<u>{$var}65001|utf-?8)|(?P<h>x?html?)|(?P<l>[1l][E3³]{2}[t\+7])|(?P<r>rot13)|(?P<n>auto|none))$/i"))
+	? $val : array(0 => "char ($cfg[char])", 'c' => 1);
  dbug(array('char' => $cfg['char']),4);
 
 # Auto-Update (Check)
@@ -3645,7 +3660,7 @@ Update:|-f||Fehler Ignorieren
       $cs = ";";
      if($var = getArg("-cs"))
       $cs = $var;
-     out(textTable($data,0,$cs));
+     print textTable(out($data,1),0,$cs);
     }
     elseif($arg['x'] and $file = getArg('file') and ($var = ifset($file,$cfg['ptar'])
 	or $var = getArg('-pa','/'.strstr($cfg['ptar'],'(')))) { // Archive Extract
@@ -3678,7 +3693,7 @@ Update:|-f||Fehler Ignorieren
 	? ($m[1] ? 1 : ($m[2] ? 2 : ($m[3] ? 3 : ($m[4] ? 4 : ($m[5] ? 5 : ($m[6] ? 6
 	: (($m[8] and utf8($var['data']) != $var['data']) ? ($m[7] ? 10 : 9) : ($m[8] ? 7 : (($var['data'] == "") ? 8 : 0))))))))) : 0]." |".($var['mtime'] ? @strftime($ft,$var['mtime']) : " - ")."\n";
        }
-       out(textTable($out,0,"|","\n","|"," ")."\n\nDateien gesamt: ".number_format(count($files),0,0,'.')." - Gesamtgröße: ".number_format($sum)." Bytes");
+       print textTable(out($out,1),0,"|","\n","|"," ").out("\n\nDateien gesamt: ".number_format(count($files),0,0,'.')." - Gesamtgröße: ".number_format($sum)." Bytes",1);
       }
      }
      else
@@ -4275,7 +4290,7 @@ $self fritz.box kf wecker aus 0" : "")."\n");
             $out['alarm'] = (isset($out['alarm']) ? $out['alarm'] : "ID |Name |Wiederholung |Weckzeit |Status\n")."$var[itemId] |$var[text] |$var[details] |"
 		.preg_replace('/(\d\d)(\d\d)/','$1:$2',$var['time'])." |".(($var['state'] == 'on') ? " an" : "aus ")."\n";
          foreach($out as $key => $var)
-          $out[$key] = $names[$key].":\n".textTable($var,0,"|","\n","|"," ");
+          $out[$key] = $names[$key].":\n".textTable(out($var,1),0,"|","\n","|"," ");
         }
         elseif(!$fw and $data = request('GET',$page,$cmd."getData") and ifset($data,'/^\{.*\}$/') and $json = json2array($data)) { // 7.20
          ksort($json);
@@ -4316,13 +4331,13 @@ $self fritz.box kf wecker aus 0" : "")."\n");
            else
             dbug(array($grp => $lst));
          foreach($out as $key => $var)
-          $out[$key] = $names[$key].":\n".texttable($head[$key]."\n$var",0,"|","\n","|"," ");
+          $out[$key] = $names[$key].":\n".texttable(out($head[$key]."\n$var",1),0,"|","\n","|"," ");
         }
         else
          out(errmsg("16:Unbekannte Daten erhalten oder Komfort-Funktionen werden nicht unterstützt"));
         dbug($json,9);
         if($out)
-         out(implode("\n\n",$out));
+         print implode("\n\n",$out);
        }
        elseif($do[3])							// Test
         if($data = request('POST',$page,$cmd."getData") and ifset($data,'/^\{.*\}$/') and $json = json2array($data)) {
@@ -4507,8 +4522,8 @@ $self fritz.box rc" : ""));
     out(($var = forcetermination()) ? "Reconnect ausgeführt" : errmsg(0,'getexternalip'));
   }
   elseif($val['sh']) {					// SmartHome
-   $var = getArg('func','/([ao]n)|(off|aus)|(switch|schalt)|(info|set|test)|(list|csv|json|xml)|(close|down|runter)|(open|up|rauf)|(stop|halt)|(array)|($)/i');
-   $ain = getArg('ain');# 1	  2	    3		    4		    5			6		    7		   8	       9
+   $var = getArg('func','/(?:([ao]n)|(off|aus)|(switch|schalt)|(info|set|test)|(list|csv|json|xml)|(close|down|runter)|(open|up|rauf)|(stop|halt)|(array))($)/i');
+   $ain = getArg('ain');#    1	     2	       3	       4	       5		   6		       7	      8		  9
    $set = array();
    $set['hkr'] = getArg('hkr','/^((([8-9]|1\d|2[0-8])(\.[50])?)°?C?|spar|komfort|[ao]n|aus|off)$/i0');	// Temperatur für Heizkörperregler
    $set['kelvin'] = getArg('kelvin','/^((2[789]|[345]\d|6[0-4])\d\d|6500)$/0');	// Farbtemperatur (2700-6500) für Lampe
@@ -4535,13 +4550,13 @@ stop/halt|[ain:Aktor]|-|Rollläden anhalten
 switch/schalt|[ain:Aktor]|-|Aktor umschalten
 test|[ain:Aktor]|-|Schaltzustand des Aktors abfragen
 xml|<file:Datei>|-|Rohdaten als XML-Datei speichern
-set|[ain:Aktor]||<hkr\|kelvin\|dimm\|hsv\|color>}}\n
+set|[ain:Aktor]||<ain\|color\|dimm\|hkr\|hsv\|kelvin>}}\n
 Übergabe-Parameter für die SET Funktion:\n{{{tt}
-Heizregler:|[hkr:|8.0-28.0\|an\|aus\|komfort\|spar]|Temperatur setzen|(1)
-Farblampe:|[kelvin:|2700-6500]|Farbtemperatur in Kelvin|(2)
+Farblampe:|[color:|Farbname 1-3]|Farbangabe mit Sättigungsnummber|(3)
 |[dimm:|0-100]|Helligkeit setzen|
 |[hsv:|0-359,0-100,0-100]|Farbwinkel, Farbsättigung, Helligkeit|(2)
-|[color:|Farbname 1-3]|Farbangabe mit Sättigungsnummber|(3)
+|[kelvin:|2700-6500]|Farbtemperatur in Kelvin|(2)
+Heizregler:|[hkr:|8.0-28.0\|an\|aus\|komfort\|spar]|Temperatur setzen|(1)
 Template:|[ain:|Template]|Aktor nach Vorgaben setzen}}
 \n{{{tt}
 (1) Temperatur auf 0.5° genau und änderungen dauern bis zu 15 Minuten
@@ -4576,7 +4591,10 @@ $self fritz.box sh json file.json" : "")."\n");
          echo utf8($data,1);
       }
       else
-       out(($data = smarthome($val,0,$set)) ? texttable(preg_replace('/\b((?<=aus|offline$)|(?=an|online$))/m',' ',$data)) : errmsg(0,'smarthome'));
+       if($data = smarthome($val,0,$set))
+        print texttable(out(preg_replace('/\b((?<=aus|offline$)|(?=an|online$))/m',' ',$data),1))."\n";
+       else
+        out(errmsg(0,'smarthome'));
      }
      elseif(($var[1] or $var[2] or $var[3]) and $ain)			// on / off / switch
       out(($data = smarthome(($var[1]) ? 'on' : (($var[2]) ? "off" : "trip"),$ain,getArg('-f'))) ? $data : errmsg(0,'smarthome'));
@@ -4931,7 +4949,7 @@ $self plugin fbtp_test.php" : ""));
 |-pp:|[Path]|Alternativen Plugin-Path setzen";
     if($array = listDir("/$cfg[fbtm]\s*$/i",array_merge($cfg['fbta'],array(str_replace('\\','/',(file_exists($file) and is_dir($file)) ? preg_replace('![\\\\/]+$!','',$file) : "."))),5)) {
      $plugins = "";
-     if(ifset($cfg['os'],'/^winnt/i'))			// Gross/Kleinschreibung bei Windows ignorieren
+     if(ifset($cfg['os'],'/^(winnt|darwin)/i'))			// Gross/Kleinschreibung bei Windows ignorieren
       $array = array_unique($array);
      natcasesort($array);
      $em = getArg('-em');
