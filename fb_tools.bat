@@ -12,7 +12,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.34 (c) GPL 20.12.2022 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.35 (c) GPL 23.12.2022 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -269,6 +269,8 @@ function file_stream($file,$data=false) {		// Datei-Stream Zeilenweise Lesen/Sch
  if(!(isset($fsData) and is_array($fsData)))				// Globale Variabel vorhanden?
   $fsData = array('bs' => $cfg['sbuf'], 'pt' => 0, 'fs' => array());	// Globale Variable anlegen
  if(is_string($file)) {							// OPEN (file)
+  if(strpos($file,'%') !== false)					// strftime auflösen
+   $file = @strftime($file);
   $fs = array('file' => $file, 'seek' => 0, 'data' => '', 'mode' => (is_int($data)) ? $data : ($data ? 1 : 0));		// Init
   $rw = ($fs['mode'] & 1) ? 'w' : 'r';
   $mode = $fs['mode'] & 6;
@@ -583,7 +585,7 @@ function dbug($str,$level=0,$mode=4) {			// Debug-Daten ausgeben/speichern (mode
     $str = print_r($str,true);
    if($cfg['dbug'] & 1<<1 and $cfg['dbfn']) {		// Debug: Ausgabe/Speichern
     file_contents($cfg['dbcd'].str_replace('#','',$cfg['dbfn']),$time.$str,8);
-    if(!$level)						// Nur Level 0 Ausgeben
+    if(!$level)						// Nur Level 0 Ausgeben!
      out($time.$str,($mode | 4) & 7);
    }
    else
@@ -611,7 +613,7 @@ function errmsg($msg=0,$name='main') {			// Fehlermeldung(en) Sichern
      return (substr($val,0,2) != '1:') ? preg_replace('/^\d+:/','',$val) : false;// Nur Fehlermeldung ohne Error-Code ausgeben
     }
   }
- return ($msg and $name == 'main') ? preg_replace('/^\d+:/','',$msg) : false;	// Ohne Funktionsname: Fehler ausgeben oder fehlschlag
+ return ($msg and $name == 'main') ? preg_replace('/^\d+:/','',$msg) : false;	// Ohne Funktionsname: Fehler ausgeben oder failat
 }
 function phperr($no,$str,$file,$line) {			// PHP-Fehler Debuggen
  foreach(preg_split("/\s+/","ERROR WARNING PARSE NOTICE CORE_ERROR CORE_WARNING COMPILE_ERROR COMPILE_WARNING
@@ -670,20 +672,22 @@ function mytouch($mode=false) {				// Ermitteln ob fb_Tools wieder nach Updates 
  else {
   $dbg = ($cfg['upda'] < 0) ? 0 : 9;			// Debug-Modus festlegen
   $time = time();					// Aktuelle Uhrzeit
+  $data = is_array($mode) ? array2json($mode) : "$time";// Touchinhalt festlegen
   $name = "/$cfg[touch]-$cfg[cu]";			// Touch-Dateinamen aus der Konfig holen
   $temp = (function_exists('sys_get_temp_dir')) ? sys_get_temp_dir() : (($var = getenv('TEMP')) ? $var : "/tmp");
   $array = array_unique(array_merge(array_reverse(array_slice($cfg['fbta'],2)),array_reverse(array_slice($cfg['fbtl'],2)),array_slice($cfg['fbta'],1,1),
  	array_slice($cfg['fbtl'],1,1),array($script,"$cfg[dir]/$cfg[usrcfg]","$cfg[home]/$cfg[usrcfg]",$cfg['dir'],$cfg['home'],".",$temp)));
-  # dbug($array,$dbg);
   if($mode) {						// Datum setzen
    foreach($array as $file)				// Verschiedene Speicherorte probieren
-    if(file_exists($file = realpath($file)) and (is_file($file) and @touch($file,$time) or is_dir($file) and @file_contents($file .= $name,"$time") and file_exists($file)) and filemtime($file) == $time) {
+    if(file_exists($file = realpath($file)) and (is_file($file) and @touch($file,$time) or is_dir($file) and @file_contents($file .= $name,$data) and file_exists($file)) and filemtime($file) == $time) {
      dbug("Touch-Datei: '$file' erfolgreich auf '".date('r',$time)."' gesetzt",$dbg);
-     return true;
+     $rt = true;
+     break;
     }
   }
   elseif($cfg['upda'] > 0) {				// Datum abfragen
    $max = filemtime($script);				// Das Script selber
+   $data = array();					// Leere Daten
    array_push($array,$cfg['dir'],$cfg['home']);		// Touch-Datei
    if($cfg['usrcfg'])					// Globale/Lokale Konfig-Datei
     array_unshift($array,"$cfg[dir]/$cfg[usrcfg]","$cfg[home]/$cfg[usrcfg]",$cfg['usrcfg'],"$cfg[dir]/.$cfg[usrcfg]","$cfg[home]/.$cfg[usrcfg]",".$cfg[usrcfg]");
@@ -698,14 +702,19 @@ function mytouch($mode=false) {				// Ermitteln ob fb_Tools wieder nach Updates 
    foreach($array as $var)
     if($var and file_exists($var) and (is_dir($var) and $files = glob(realpath($var)."/$cfg[touch]-*") or is_file($var) and $files = array($var)))
      foreach($files as $file) {
-      $max = max($max,filemtime($file));		// Das neuste Datum sichern
-      dbug("Touch-Datei gefunden: $file",$dbg);
+      dbug("Touch-Datei gefunden: $file (Datum: ".date('r',($val = filemtime($file))).")",$dbg);
+      if($max < $val) {					// Neuere Touch-Datei gefunden
+       $max = $val;					// Das neuste Datum sichern
+       if(substr(basename($file),0,strlen($cfg['touch'])) == $cfg['touch'] and preg_match('/^\{.*\}$/',$val = file_contents($file)))
+        $data = json2array($val);			// Daten aus der Touchdatei holen
+      }
      }
    dbug("Letztes Touch-Datum: ".date('r',$max),$dbg);
-   $rt =  $time - $max > $cfg['upda'];			// Vergleichen
+   $rt = $time - $max > $cfg['upda'];			// Array zurückgeben oder Vergleichen
   }
  }
- return $rt;						// ALLES ist fehlgeschlagen
+ $rt = ($mode === 0 and $data) ? array('chk' => $rt) + $data :  $rt;	// Rückgabe
+ return $rt;
 }
 function otpauth($key,$rep=1,$time=0,$digit=6,$sec=30) {// OTP-Token Generieren für Zweite-Faktor-Authentifizierung
  dbug("OATH-TOTP-Secret: $key",9,2);
@@ -989,19 +998,21 @@ function data2zip($files,$pass=false,$time=false) {	// Erstellt aus ein Array ei
  }
  return $zip.$dir."PK\5\6\0\0\0\0".str_repeat(pack('v',count($files)),2).pack('V*',strlen($dir),strlen($zip))."\0\0";
 }
-function array2json($array,$opt) {			// Macht aus einem Array eine JSON-Textdatei (opt: Bit0 -> utf8)
- if(is_array($array)) {
-  $ac = array_keys($array) === array_keys(array_keys($array));
-  $str = array();
-  foreach($array as $key => $var)
-   $str[] = ($ac ? "" : '"'.$key.'":').(is_bool($var) ? ($var ? "true" : "false") : (is_null($var) ? "null" : (is_string($var) ? '"'
-	.strtr($opt&1 ? utf8($var,1) : $var,array('\\' => '\\\\', '/' => '\/', '"' => '\"', "\0" => '\0', "\1" => '\1', "\2" => '\2',
-	"\3" => '\3', "\4" => '\4', "\5" => '\5', "\6" => '\6', "\7" => '\7', "\x08" => '\b', "\t" => '\t', "\n" => '\n', "\v" => '\v',
-	"\f" => '\f', "\r" => '\r')).'"' : (is_numeric($var) ? $var : (is_array($var) ? call_user_func(__FUNCTION__,$var,$opt) : "NULL")))));
-  return ($ac ? "[" : "{").implode(',',$str).($ac ? "]" : "}");
- }
- else
-  return false;
+function array2json($array,$opt=0,$c=0) {		// Macht aus einem Array eine JSON-Textdatei (opt: 1:utf8, 2:jsmode, 4:noGLOBALS)
+ if(is_array($array))
+  if(isset($array[0]) and strlen($array[0]) == 1 and count($array) == 1)
+   $str = '\\'.((($a = ord($array[0])) < 14) ? substr("01234567btnvfr",$a,1) : (($a < 32) ? 'u'.str_pad(dechex($a),4,0,STR_PAD_LEFT) : $array[0]));
+  else {
+   $ac = array_keys($array) === array_keys(array_keys($array));
+   $str = "";
+   foreach($array as $key => $var)
+    $str .= ($ac ? "" : (($opt&2 and preg_match('/^(?!\d)\w+$/',$key)) ? $key : '"'.$key.'"').":").(is_bool($var) ? ($var ? "true" : "false")
+	: (is_string($var) ? '"'.preg_replace_callback('/[\x00-\x1f"\\\\\/]/',__FUNCTION__,$opt&1 ? utf8($var,1) : $var).'"' 
+	: (is_numeric($var) ? $var : ((is_array($var) and !($opt&4 and $key == 'GLOBALS') and $c < $GLOBALS['cfg']['jsdp'])
+	? call_user_func(__FUNCTION__,$var,$opt,$c+1) : "null")))).",";
+   $str = ($ac ? "[" : "{").substr($str,0,-1).($ac ? "]" : "}");
+  }
+ return isset($str) ? $str : false;
 }
 function json2array($str,$o=array(),$s=array(),$c=0) {	// JSON-Parser mit UTF8-Decoder
  global $cfg;
@@ -1174,7 +1185,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
     $hash = (ifset($head['algorithm'])) ? strtolower(str_replace('-','',$head['algorithm'])) : 'md5';// Hash Methode festlegen
     if($head['response'] = hash($hash,hash($hash,"$head[username]:$head[realm]:$body[pass]")
 	.":$head[nonce]:$head[nc]:$head[cnonce]:$head[qop]:".hash($hash,strtoupper(preg_replace('/-.*/','',$body['method'])).":$page"))) {
-     $cfg['auth'] = $head;	// Werte sichern
+     $cfg['auth'] = $head;				// Werte sichern
      foreach($head as $key => $var)
       $head[$key] = "$key=\"$var\"";
      $method = "Digest ".implode(', ',$head);		// Anmeldedaten zusammenstellen
@@ -1219,7 +1230,7 @@ function request($method,$page='/',$body=0,$head=0,$host=0,$port=0,$sock=0,$user
    }
    else
     return errmsg("8:OpenSSL nicht verfügbar",__FUNCTION__);
- if($var = ifset($cfg['proxy'],'/^([\w.-]+):(\d+)$/')) {// Primitive Proxy-Umleitung
+ if($var = ifset($cfg['proxy'],'/^([\w.-]+):(\d+)$/')) {// Primitive Proxy-Umleitung - Ohne Anmeldung
   if(!isset($cfg['http']))
    dbug("Benutze Proxy: $var[0]",9);
   $page = "http".($sock ? "s" : "")."://$host:$port$page";
@@ -1828,9 +1839,9 @@ function getexternalip() {				// Externe IPv4-Adresse über UPnP ermitteln
    if($var = upnprequest($val[1],$val[0],$k.'IPv6Prefix',array()) and ifset($var['NewIPv6Prefix']))
     $ip['IPv6-Prefix'] = "$var[NewIPv6Prefix]/$var[NewPrefixLength]";
    if($var = upnprequest($val[1],$val[0],$k.'DNSServer',array()) and $var = preg_array('/New(IPv4)?DNSServer/',$var,3))
-    $ip['DNSv4'] = implode(", ",$var);
+    $ip['DNSv4'] = $var;
    if($var = upnprequest($val[1],$val[0],$k.'IPv6DNSServer',array()) and $var = preg_array('/NewIPv6DNSServer/',$var,3))
-    $ip['DNSv6'] = implode(", ",$var);
+    $ip['DNSv6'] = $var;
   }
   if($ip)
    return $ip;
@@ -1850,7 +1861,7 @@ function saverpdata($file,$data,$name) {		// HTTP-Downloads in Datei speichern
  }
  elseif($file == ':')							// Es soll nichts geschrieben werden
   return true;
- elseif(file_exists($file) and is_dir($file)) {				// file ist ein Verzechnis
+ elseif(file_exists($file) and is_dir($file)) {				// file ist ein Verzeichnis
   $dir = str_replace('\\','/',realpath($file))."/";
   $file = false;
  }
@@ -2693,7 +2704,7 @@ function gettraffic($sid=0) {				// Traffic-Zähler als array auslesen
   foreach($m[0] as $var)
    if(preg_match('!<tr id="ui(\w+)">(?:<td[^>]*>(?:(\d+):)?([\w\s]+)</td>\s*){2}(?:<td[^>]*>([\s\d]+)</td>\s*){4}!',$var,$v)) {
     $out[$v[1]]['time'] = $v[2] * 60 + $v[3];
-    $out[$v[1]]['connect'] = $v[4];
+    $out[$v[1]]['connect'] = intval($v[4]);
     $out[$v[1]]['in'] = $out[$v[1]]['out'] = $out[$v[1]]['sum'] = 0;
    }
   $cols = array('Sent' => 'out', 'Received' => 'in');
@@ -3147,6 +3158,7 @@ function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
   $cfg['dbcd'] = realpath('.').'/';			// Current_Dir für Debug-Daten
   $cfg['desc'] = '/['.preg_quote(preg_replace('!/.*$!','',$cfg['fesc']),'/').']+/';
   $cfg['fesc'] = '/['.preg_quote($cfg['fesc'],'/').']+/';
+  $cfg['uptp'] = 60*60*24;				// Auto-Update-Check Touch-Periode
   $cfg['head'] = array('User-Agent' => "$Self $ver[2] {$cfg['php'][1]} PHP {$cfg['php'][0]}/{$cfg['php'][2]} ({$cfg['php'][4]} Bit) $cfg[ssl]"); // Fake UserAgent
   $cfg['fail'] = array();
   $cfg['uplink'] = array(
@@ -3448,8 +3460,12 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
    $file = "$cfg[dir]/.touch-$cfg[cu]";	// Alternative Datei zum beschreiben
    if($cfg['upda'] < 0)			// Update-Prüfung verhindern und Touch-Datei aktualisieren
     mytouch(1);
-   elseif(mytouch())			// Prüfung auf Touchdatei
-    if(mytouch(1)) {			// Touch-Datei aktualisieren
+   elseif($fbnet = mytouch(0))		// Prüfung auf Touchdatei
+    if(is_array($fbnet) and ifset($fbnet['ver']) and $fbnet['ver'] > $cfg['ver'][10])
+     out(errmsg("1:Ein Update ist bereits verfügbar ($fbnet[name] $fbnet[ver]) - Bitte nutzen Sie die Update-Funktion!\n\nBeispiel:\n$self info update\n\n"));
+    elseif(!mytouch(is_array($fbnet) ? $fbnet : 1))		// Touch-Datei aktualisieren
+     errmsg("32:Keine Schreibberechtigung!\nBitte ändern Sie das oder deaktivieren Sie die Auto-Update Funktion in der fb_config.php oder nutzen Sie die Option -nu!");
+    elseif(is_bool($fbnet) or is_array($fbnet) and ifset($fbnet['chk'])) {
      dbug("Prüfe auf Updates...");
      foreach($cfg['uplink']['port'] as $var)
       if($fbnet = request('GET-array',$cfg['uplink']['path'].$cfg['uplink']['fbts'].".md5",0,0,$cfg['uplink']['host'],$var)) {
@@ -3457,7 +3473,7 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
         $fbnet = request("$var[1][array]$var[2]");
        break;
       }
-     if($fbnet and ifset($fbnet['Content-MD5'],"/^(".base64_encode($var = hash('md5',$fbnet[1],true))."|".bin2hex($var).")$/")
+     if($fbnet and ifset($fbnet['Content-MD5'],"/^(".preg_quote(base64_encode($var = hash('md5',$fbnet[1],true)),'/')."|".bin2hex($var).")$/")
 	and preg_match("/^#\s*(\w+)\s([\d\s.:]+)\((\w+)\s([\d.]+)\)/",$fbnet[1],$var)) {
       if(floatval($var[4]) > $cfg['ver'][10]) {
        out(errmsg("1:Ein Update ist verfügbar ($var[3] $var[4]) - Bitte nutzen Sie die Update-Funktion!\n\nBeispiel:\n$self info update\n\n"));
@@ -3470,8 +3486,6 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
      else
       dbug(errmsg("1:Fehlerhafte Update-Liste erhalten!"));	// Eigentlich ein Fehler
     }
-    else
-     errmsg("32:Keine Schreibberechtigung!\nBitte ändern Sie das oder deaktivieren Sie die Auto-Update Funktion in der fb_config.php oder nutzen Sie die Option -nu!");
   }
  }
 
@@ -3812,54 +3826,59 @@ Update:|-f||Fehler Ignorieren
       out(errmsg(0,'otpauth'));
     }
     elseif(ifset($cfg['uplink'],5) and ($arg['ud'] or ifset($val['i'],'/upgrade|ug/i'))) {	// FB_Tools Update
-     if($cfg['sock'] == 'auto' and !$cfg['ssl'])			// SSL Laden
-      $cfg['ssl'] = cfgdecrypt(0,'openssl');
-     foreach($cfg['uplink']['port'] as $port)
-      if($fbnet = request('GET-array',$cfg['uplink']['path'].$cfg['uplink']['fbts'].".md5",0,0,$cfg['uplink']['host'],$port)) {
-       if($var = ifset($fbnet['Location'],'/^(https?:)(\/\/.+)$/'))
-        $fbnet = request("$var[1][array]$var[2]");
-       break;
-      }
-     if($fbnet and $rd = getArg('-rd','is_dir'))			// RAW-Daten Speichern?
-      file_contents(realpath($rd)."/".$cfg['uplink']['fbts'].".md5",$fbnet[1]);
-     if($fbnet and ifset($fbnet['Content-MD5'],"/^(".base64_encode($var = hash('md5',$fbnet[1],true))."|".bin2hex($var).")$/")) {// Update-Check
-      if(preg_match("/((\d\d)\.(\d\d)\.(\d{4}))\s[\d:]+\s*\((\w+)\s([\d.]+)\)(?:.*?(\w+)\s\*\w+\.$cfg[ext](?=\s))?/s",$fbnet[1],$up)) {
-       $usrid = (ifset($fbnet['X-Usrid'])) ? preg_replace('/^0+/','',bin2hex(base64_decode($fbnet['X-Usrid']))) : false;
-       if(intval($up[4].$up[3].$up[2]) > $cfg['ver'][9] and floatval($up[6]) > $cfg['ver'][10] or getArg('-f')) {
-        out("Ein Update ist verfügbar: $up[5] $up[6] vom $up[1]");
-        if(!getArg('opt','/^(c|check)$/i') or getArg('-f')) {
-         out("Installiere Update ... ");
-         $manuell = "!\nBitte installieren Sie es von http://{$cfg['uplink']['host']}/.dg manuell!";
-         if(ifset($up[7]) and $up[8] = @request('GET',$cfg['uplink']['path'].$cfg['uplink']['fbts'].".$cfg[ext].gz?$usrid",0,0,$cfg['uplink']['host'],80)) {
-          if($rd)
-           file_contents(realpath($rd)."/".$cfg['uplink']['fbts'].".$cfg[ext].gz",$up[8]);
-          $rename = preg_replace('/(?=(\.\w+)?$)/',"_{$cfg['ver'][2]}.bak",$script,1);	// Neuer Name für alte Version
-          if($var = $cfg['zlib']['decode']($up[8]) and hash('md5',$var) == $up[7] and @rename($script,$rename)) {	// Update ab PHP5
-           file_contents($script,$var);
-           @chmod($script,intval(fileperms($rename),8));
-           out("abgeschlossen!");
+     if(!getArg('-f') and $fbnet = mytouch(0) and is_array($fbnet) and ifset($fbnet['ver']) and $fbnet['ver'] <= $cfg['ver'][10]
+	and ifset($fbnet['time']) and time()-$fbnet['time'] < $cfg['uptp'])
+      out(errmsg("1:Ein Update ist jetzt nicht erforderlich!"));
+     else {								// Updateliste laden
+      if($cfg['sock'] == 'auto' and !$cfg['ssl'])			// SSL Laden
+       $cfg['ssl'] = cfgdecrypt(0,'openssl');
+      foreach($cfg['uplink']['port'] as $port)
+       if($fbnet = request('GET-array',$cfg['uplink']['path'].$cfg['uplink']['fbts'].".md5",0,0,$cfg['uplink']['host'],$port)) {
+        if($var = ifset($fbnet['Location'],'/^(https?:)(\/\/.+)$/'))
+         $fbnet = request("$var[1][array]$var[2]");
+        break;
+       }
+      if($fbnet and $rd = getArg('-rd','is_dir'))			// RAW-Daten Speichern?
+       file_contents(realpath($rd)."/".$cfg['uplink']['fbts'].".md5",$fbnet[1]);
+      if($fbnet and ifset($fbnet['Content-MD5'],"/^(".preg_quote(base64_encode($var = hash('md5',$fbnet[1],true)),'/')."|".bin2hex($var).")$/") or getArg('-f')) {// Update-Check
+       if($fbnet and preg_match("/((\d\d)\.(\d\d)\.(\d{4}))\s([\d:]+)\s*\((\w+)\s([\d.]+)\)(?:.*?(\w+)\s\*[\w-]+\.$cfg[ext](?=\s))?/s",$fbnet[1],$up)) {// Liste auswerten
+        if((intval($up[4].$up[3].$up[2]) >= $cfg['ver'][9] and floatval($up[7]) > $cfg['ver'][10]) or getArg('-f')) {			// Versionscheck
+         out("Ein Update ist verfügbar: $up[6] $up[7] vom $up[1]");
+         if(!getArg('opt','/^(c|check)$/i')) {
+          out("Installiere Update ... ");
+          $manuell = "!\nBitte installieren Sie es von http://{$cfg['uplink']['host']}/.dg manuell!";
+          if(ifset($up[8]) and $up[9] = @request('GET',$cfg['uplink']['path'].$cfg['uplink']['fbts'].".$cfg[ext].gz"			// Neues fb_Tools herunterladen
+		.(ifset($fbnet['X-Usrid']) ? "?".preg_replace('/^0+/','',bin2hex(base64_decode($fbnet['X-Usrid']))) : ""),0,0,$cfg['uplink']['host'],$port)) {
+           if($rd)
+            file_contents(realpath($rd)."/".$cfg['uplink']['fbts'].".$cfg[ext].gz",$up[9]);
+           $rename = preg_replace('/(?=(\.\w+)?$)/',"_{$cfg['ver'][2]}.bak",$script,1);	// Neuer Name für alte Version
+           if($var = $cfg['zlib']['decode']($up[9]) and (getArg('-f') or hash('md5',$var) == $up[8]) and @rename($script,$rename)) {	// Update ab PHP5
+            file_contents($script,$var);
+            @chmod($script,intval(fileperms($rename),8));
+            out("abgeschlossen!");
+           }
+           else
+            out(errmsg("16:fehlgeschlagen$manuell"));
           }
           else
-           out(errmsg("16:fehlgeschlagen$manuell"));
+           out(errmsg("16:Automatisches Update ist nicht verfügbar$manuell"));
          }
-         else
-          out(errmsg("16:Automatisches Update ist nicht verfügbar$manuell"));
         }
+        else {
+         out("Kein neues Update verfügbar!");
+         if(ifset($up[7],$cfg['ver'][10]) and $up[8] != hash('md5',file_contents($script)))	// MD5-Check
+          out(errmsg("1:Hinweis: $Self wurde verändert"));
+        }
+        mytouch(array('time' => time(), 'uptime' => strtotime("$up[4]-$up[3]-$up[2] $up[5]"), 'name' => $up[6], 'ver' => floatval($up[7])));	// Aktuelles Datum setzen
        }
-       else {
-        out("Kein neues Update verfügbar!");
-        if(ifset($up[6],$cfg['ver'][10]) and $up[7] != hash('md5',file_contents($script)))	// MD5-Check
-         out(errmsg("1:Hinweis: $Self wurde verändert"));
-       }
-       mytouch(1);							// Aktuelles Datum setzen
+       else								// fb_tools.md5 nicht verfügbar
+        out(errmsg("16:Update-Server sagt NEIN! - Keine gültigen Updates verfügbar"));
+       if(ifset($fbnet['X-Cookie']))					// Coolen Spruch ausgeben
+        out("\n".$fbnet['X-Cookie']);
       }
-      else								// fb_tools.md5 nicht verfügbar
-       out(errmsg("16:Update-Server sagt NEIN! - Keine gültigen Updates verfügbar"));
-      if(ifset($fbnet['X-Cookie']))					// Coolen Spruch ausgeben
-       out("\n".$fbnet['X-Cookie']);
+      else								// Kein Netzwerk/Internet verfügbar
+       out(errmsg("16:Computer sagt NEIN! - Entweder ist MEngelke offline oder es ist kein Netzwerk/Internet verfügbar"));
      }
-     else								// Kein Netzwerk/Internet verfügbar
-      out(errmsg("16:Computer sagt NEIN! - Entweder ist MEngelke offline oder kein Netzwerk/Internet ist verfügbar"));
     }
     else
      out(errmsg("2:Unerwartete Parameter übergeben!"));
@@ -3879,6 +3898,7 @@ Beispiele:
 $self $cfg[host] mode:anrufliste file:calllist-%y%m%d.csv -cs:\"\\t\"
 $self $cfg[host] al
 $self $cfg[host] al from:2018-01-01 \"to:2018-12-31 23:59\"
+$self $cfg[host] anrufliste calls-%F.json
 $self $cfg[host] mode:anrufliste file:call_%G-%m-%d.csv -ch -lf" : "")."\n");
   if(!$cfg['help'] or $cfg['help'] === true)
    $cfg['help'] = -1;
@@ -3910,8 +3930,12 @@ $self $cfg[host] mode:anrufliste file:call_%G-%m-%d.csv -ch -lf" : "")."\n");
         $call[$time] = implode($sep,$var);
        }
       dbug(count($call).((count($call) != count($data['call'])) ? "/".count($data['call']) : "")." Anruf(e) wurden ausgelesen");
-      if(!$file)								// Anrufliste auf den Bildschirm ausgeben
+      if(!$file)							// Anrufliste auf den Bildschirm ausgeben
        out("{{{tt}".utf8(preg_replace('/^.*sep=.*\r?\n/','',$csv).implode("\n",$call))."}}");
+      elseif(ifset($file,'/\.json(\.(gz|bz(ip)?2?|zip))?$/i')) {	// Anrufliste als JSON-Datei schreiben
+       dbug("Anrufliste als JSON-Datei speichern");
+       file_contents($file,array2json($data,1));			// Komplette Liste Speichern
+      }
       else {								// CSV-Datei speichern
        $preg = "/((?:[0-4]|fail|in|ring|drop|out)$psep((0[1-9]|[12]\d|3[10])\.(0[1-9]|1[0-2])\.(?:20)?(\d\d)\s+([\d:]+)|[\w .:\/+-]+)($psep(.*?)){4,5})\s*$/";
        if(getArg('-lf')) {						// Logmodus
@@ -3946,7 +3970,7 @@ $self $cfg[host] mode:anrufliste file:call_%G-%m-%d.csv -ch -lf" : "")."\n");
           file_contents($file,implode("\r\n",$call)."\r\n",8);		// Anruf speichern
         }
         else
-         file_contents($file,$csv.implode("\r\n",$call)."\r\n");		// Anruf speichern
+         file_contents($file,$csv.implode("\r\n",$call)."\r\n");	// Anruf speichern
         $count = count($call);
        }
       }
@@ -3997,17 +4021,20 @@ $self $cfg[host] boxinfo" : ""));
   }
   elseif($val['gip']) {					// Get Extern IP
    if(ifset($cfg['help']))
-    out("$self <$cfg[host]> [mode:GetIP|gip] <filter>".((ifset($cfg['help'],'/[ab]/i')) ? "\n
+    out("$self <$cfg[host]> [mode:GetIP|gip] <filter> <file:Datei.json>".((ifset($cfg['help'],'/[ab]/i')) ? "\n
 Beispiele:
 $self $cfg[host] mode:getip filter:ipv4
 $self $cfg[host] gip
 $self $cfg[host] getip
-$self $cfg[host] gip dns" : ""));
+$self $cfg[host] gip dns
+$self $cfg[host] getip file:ip-%F.json" : ""));
    elseif($array = getexternalip()) {
     if($var = getArg('filter','/[-\w]+/'))
      $array = preg_array("/$var[0]/i",$array,3);
+    if($array and $file = getArg('file'))
+     file_contents($file,array2json($array));
     foreach($array as $key => $var)
-     $array[$key] = "$key:|$var";
+     $array[$key] = "$key:|".(is_array($var) ? implode(", ",$var) : $var);
     if($array)
      out("{{{tt}".implode("\n",$array)."}}");
     else
@@ -4026,7 +4053,8 @@ Beispiele:
 $self $cfg[host] mode:Ereignisse file:event-internet.csv filter:internet -cs:;
 $self $cfg[host] Ereignisse event.csv
 $self $cfg[host] e -pw:secret
-$self $cfg[host] e logs-%y%m%d.log alle -lf" : ""));
+$self $cfg[host] e logs-%y%m%d.log alle -lf
+$self $cfg[host] ereignisse logs-%F.json" : ""));
     if(!$cfg['help'] or $cfg['help'] === true)
      $cfg['help'] = -1;
     $opts .= "Ereignisse:|-ch||Schreibt in der Datei ein CSV-Header
@@ -4046,13 +4074,18 @@ $self $cfg[host] e logs-%y%m%d.log alle -lf" : ""));
      $count = 0;
      $preg = array("/(0[1-9]|[12]\d|3[10])\.(0[1-9]|1[0-2])\.(?:20)?(\d\d)$psep([\d:]+)$psep(.*?)\s*$/","/(?<=^|\\n)([\w .:+\/-]+)$psep(.*?)\s*$/");
      $ftime = getArg('-ft');						// Benutzerdefiniertes Datum-Format
+     $json = ifset($file,'/\.json(\.(gz|bz(ip)?2?|zip))?$/i');		// JSON-Datei abfragen
      if($array = getevent($filter)) {					// Ereignisse holen
       $event = array();							// Zeitbereich auswählen
       foreach($array as $key => $var)
        if($time = intval($key) and (!$from or $time >= $from) and (!$to or $time <= $to))
-        $event[$key] = utf8($var);
+        $event[$key] = $json ? $var : utf8($var);
       dbug(count($event).((count($event) != count($array)) ? "/".count($array) : "")." Event(s) wurden ausgelesen");
-      if($file and getArg('-lf')) {					// Logmodus
+      if($json) {							// Ereignisse als JSON-Datei schreiben
+       dbug("Alle Ereignisse als JSON-Datei speichern");
+       file_contents($file,array2json($event,1));
+      }
+      elseif($file and getArg('-lf')) {					// Logmodus
        dbug("Ereignisse im Logfile-Modus speichern");
        $last = -1;
        foreach($event as $key => $var) {
@@ -4097,7 +4130,7 @@ $self $cfg[host] e logs-%y%m%d.log alle -lf" : ""));
     }
     else
      out(errmsg("8:Benutzer hat nicht das Recht für die Administration"));
-    if(!ifset($cfg['bsid']))					// Ausloggen
+    if(!ifset($cfg['bsid']))						// Ausloggen
      logout($sid);
    }
    else
@@ -4264,8 +4297,7 @@ $self k fdc if:fb7530_nopass.export of:fb7530_decrypt.export pass:K175.678.30.00
     }
     elseif($mode[8] and $mode[11] and is_file($file) and $pass = getArg('of',false,$pass))	// JSON Konverter (File -> File)
      if($data = file_contents($file) and $array = konfig2array($data))
-      out(($data = array2json($array) and file_contents($pass,$data)) ? "Konfig-Datei erflogreich in JSON konvertiert"
-	: errmsg("64:Encode zu JSON ist fehlgeschlagen"));
+      file_contents($pass,array2json($array));
      else
       out(errmsg("16:Keine Konfig-Datei"));
     else
@@ -4732,12 +4764,15 @@ $self $cfg[host] ss code:\"FRITZ!Box Fon WLAN 7390-B-010203-040506-733454-124607
   }
   elseif($val['t']) {					// Traffic
    if(ifset($cfg['help']) /* or !getArg(true) */ )
-    out("$self <$cfg[host]> [mode:Traffic|t]".((ifset($cfg['help'],'/[ab]/i')) ? "\n
+    out("$self <$cfg[host]> [mode:Traffic|t] <file:Datei.json>".((ifset($cfg['help'],'/[ab]/i')) ? "\n
 Beispiel:
-$self $cfg[host] mode:traffic" : ""));
+$self $cfg[host] mode:traffic
+$self $cfg[host] traffic /var/log/fb/counter-%F.json.gz" : ""));
    elseif($sid = (ifset($cfg['bsid'])) ? $cfg['bsid'] : login()) {
     if($cfg['bsid'] or $cfg['fiwa'] < 530 or isset($cfg['auth']['BoxAdmin'])) {
      if($traffic = gettraffic()) {
+      if($file = getArg('file'))			// Traffic-Daten als JSON-Datei speichern
+       file_contents($file,array2json($traffic));
       $out = "| Verbindungen| Online| Ausgehend| Eingehend| Gesamt\n";
       foreach(array(
 	'Today' => 'Heute',
@@ -4839,7 +4874,7 @@ $self $cfg[host] wh . -pw:geheim" : ""));
       $fbnet = request("$var[1][array]$var[2]");
      break;
     }
-   if($fbnet and ifset($fbnet['Content-MD5'],"/^(".base64_encode($var = hash('md5',$fbnet[1],true))."|".bin2hex($var).")$/")
+   if($fbnet and ifset($fbnet['Content-MD5'],"/^(".preg_quote(base64_encode($var = hash('md5',$fbnet[1],true)),'/')."|".bin2hex($var).")$/")
 	and preg_match("/((\d\d)\.(\d\d)\.(\d{4}))\s([\d:]+)\s*\(([\w.-]+)\)/s",$fbnet[1],$up)	// Datum und Archivname
 	and preg_match_all('/^(\w+)\s+([\d.]+)\s+\*([\w.-]+)\s*$/m',$fbnet[1],$list)) {	// MD5, Version und Pluginname
     $usrid = (ifset($fbnet['X-Usrid'])) ? preg_replace('/^0+/','',bin2hex(base64_decode($fbnet['X-Usrid']))) : false;
@@ -4893,7 +4928,7 @@ $self $cfg[host] wh . -pw:geheim" : ""));
          break;
        foreach($filter as $key => $var)
         $filter[$key] = preg_quote($var,'/');
-       if($tgz and  ifset($tgz['Content-MD5'],"/^(".base64_encode($var = hash('md5',$tgz[1],true))."|".bin2hex($var).")$/")
+       if($tgz and  ifset($tgz['Content-MD5'],"/^(".preg_quote(base64_encode($var = hash('md5',$tgz[1],true)),'/')."|".bin2hex($var).")$/")
 	and $tgz = datatar2array($cfg['zlib']['decode']($tgz[1]),'/('.implode('|',$filter).')$/')) {	// Tar-Archiv in Array entpacken
         if(ifset($mode['u'])) {					// Mode: Update
          foreach($update as $key => $file) {
