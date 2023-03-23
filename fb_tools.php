@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.36 (c) GPL 15.02.2023 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.37 (c) GPL 23.03.2023 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -1001,7 +1001,7 @@ function array2json($array,$opt=0,$c=0) {		// Macht aus einem Array eine JSON-Te
    $str = "";
    foreach($array as $key => $var)
     $str .= ($ac ? "" : (($opt&2 and preg_match('/^(?!\d)\w+$/',$key)) ? $key : '"'.$key.'"').":").(is_bool($var) ? ($var ? "true" : "false")
-	: (is_string($var) ? '"'.preg_replace_callback('/(?P<'.($opt&4 ? 'u' : 's').'>[\x00-\x1f"\\\\\/])/',__FUNCTION__,$opt&1 ? utf8($var,1) : $var).'"' 
+	: (is_string($var) ? '"'.preg_replace_callback('/(?P<'.($opt&4 ? 'u' : 's').'>[\x00-\x1f"\\\\\/])/',__FUNCTION__,$opt&1 ? utf8($var,1) : $var).'"'
 	: (is_numeric($var) ? $var : ((is_array($var) and !($opt&4 and $key == 'GLOBALS') and $c < $GLOBALS['cfg']['jsdp'])
 	? call_user_func(__FUNCTION__,$var,$opt,$c+1) : "null")))).",";
    $str = ($ac ? "[" : "{").substr($str,0,-1).($ac ? "]" : "}");
@@ -1987,11 +1987,46 @@ function supportdataextrakt($data,$mode=0,$file='') {	// Supportdaten extrahiere
  }
  return $info;
 }
-function dial($dial,$fon=false,$sid=0) {		// Wahlhilfe
+function dial($dial,$fon=false,$sid=0,$tfa=0) {		// Wahlhilfe
  global $cfg;
  if(!$sid)
   $sid = $cfg['sid'];
  $sid = (!is_bool($sid)) ? "&sid=$sid" : '';
+ if(preg_match('/^\$
+	(?:((wlan|capi(?:-?over-?tcp)?|call(?:monitor|forward|through)|dtrace|fax(?:weiche|switch)?|busy(?:-?on-?busy)?|noise(?:reduction)?)
+	|(telnetd?|mwi|recall))[\s_-]?(on|off|an|aus)
+	|(fon[1-3]?|isdn[1-8]?|voip(?:[1-9]|10)?|ab[1-5]?|memo[1-5]?|dect[1-6]?)
+	|(reset|factoryreset|broadcast))$/ix',$dial,$x))
+  if($x[4]) {
+   $set = $x[2] ? array(
+	'wlan'	=> '#96*0*',	'capi'	=> '#96*2*',	'callm'	=> '#96*4*',	'dtrace'=> '#97*2*',	'callf' => '#961*0*',	'busy'	=> '#961*2*',
+	'fax'	=> '#961*4*',	'noise'	=> '#614*0*',	'callt'	=> '#564*0*')
+		: array(	'mwi'	=> '#97*1*',	'telnet'=> '#96*8*',	'recall'=> '#960*5*');
+   foreach($set as $key => $var)
+    if(strtolower(substr($x[1],0,strlen($key))) == $key and preg_match('/.*(\d)\D*$/i',$var,$y,PREG_OFFSET_CAPTURE)) {
+     $dial = substr_replace($var,intval($y[1][0]) + ((strlen($x[4]) == 2) ? ($x[2] ? 1 : -1) : 0),$y[1][1],1);
+     break;
+    }
+  }
+  elseif(preg_match('/^(\w+?)(\d*)$/',$x[5],$y)) {
+   $set = array('fon' => 1, 'isdn' => 51, 'ab' => 600, 'memo' => 605, 'dect' => 610, 'voip' => 620);
+   foreach($set as $key => $var)
+    if(strtolower($y[1]) == $key) {
+     $dial = '**'.($var + ($y[2] ? intval($y[2]) -1 : 0));
+     break;
+    }
+  }
+  else {
+   $set = array('broadcast' => '**9', 'reset' => '#990*15901590*', 'factoryreset' => '#991*15901590*');
+   foreach($set as $key => $var)
+    if(strtolower(substr($x[6],0,strlen($key))) == $key) {
+     $dial = $var;
+     break;
+    }
+  }
+ else
+  while(preg_match('/[a-z]/i',$dial,$x,PREG_OFFSET_CAPTURE))
+   $dial = substr_replace($dial,min(floor((ord($x[0][0])-32&31)/3.2),7)+2,$x[0][1],1);
  $dial = preg_replace('/[^\d*#]+/','',$dial);
  $rdial = urlencode($dial);
  $fon = ($var = ifset($fon,'/^((?P<i>[1-4]|5[0-8]|6[0-5])|(?P<s>fon[1-4]?|isdn[0-8]?|dect[0-6]?))($)/i'))
@@ -2000,7 +2035,7 @@ function dial($dial,$fon=false,$sid=0) {		// Wahlhilfe
  if($cfg['fiwa'] >= 530) {
   if($fon) {
    dbug("Dial: Ändere Anruf-Telefon auf $fon");
-   request('POST',"/fon_num/dial_fonbook.lua","clicktodial=on&port=$fon&btn_apply=$sid");
+   request('POST',"/fon_num/dial_fonbook.lua",(($tfa or $cfg['fiwa'] < 680) ? "clicktodial=on&" : "")."port=$fon&btn_apply=$sid");
   }
   dbug("Dial: ".($dial ? "Wähle $dial" : "Auflegen"));
   request((($cfg['fiwa'] >= 708) ? 'POST' : 'GET'),"/fon_num/fonbook_list.lua",($dial ? "dial=$rdial" : "hangup=&orig_port=$fon").$sid);
@@ -2080,6 +2115,8 @@ function cfginfo($data,$mode=0,$file='',$text=false) {	// Konfiguration in Einze
   }
   elseif($mode == 5)
    $zip = array();
+  elseif($mode == 1 and !file_exists($file))
+   makedir($file);
   $fp = ($mode < 5 and $mode >= 2 and $file) ? (($mode == 3) ? $cfg['zlib']['open']($file,'w'.$cfg['zlib']['mode']) : call_user_func(($mode == 4) ? 'bzopen' : 'fopen',$file,'w')) : false;	// tar/tgz initialisieren
   foreach($array[3] as $key => $var)		// Config-Dateien aufteilen
    if($var) {
@@ -2230,13 +2267,14 @@ function cfgdecrypt($data=false,$pass=false) {		// Konfig-Datei entschlüsseln
      $pass[] = str_pad(substr($key,16),32,"\0");									// Schlüssel merken
      $data = substr_replace($data,strtoupper(bin2hex(substr($key,16))),$match[2][$a][1],strlen($match[2][$a][0]));	// Schlüssel in Plaintext
     }
-  if(count($pass) > 1 and preg_match_all('/(\${4}\w+)(?="|$)|^(\*{4}\sB(64|IN)FILE:.*\s*)([\dA-F\s]*?(?:24\s*){4}(?:[46][1-9A-F]|[57][0-9A]|3\d|\s*)+[\dA-F\s]*|[\w+\/\s]*?(?:JCQkJ|QkJC|kJCQk)[\w+\/\s=]+)(?=\s+\*{4})|^(\*{4}\sCRYPTEDB(64|IN)FILE:.*\s*)([\dA-F\s]+)(?=\s+\*{4})/im',$data,$match,PREG_OFFSET_CAPTURE)) {
+  if(count($pass) > 1 and preg_match_all('/(\${4}\w+)(?="|$)|^(\*{4}\sB(64|IN)FILE:.*\s*)([\dA-F\s]*?(?:24\s*){4}(?:[46][1-9A-F]|[57][0-9A]|3\d|\s*)+[\dA-F\s]*|[\w+\/\s]*?(?:JCQkJ|QkJC|kJCQk)[\w+\/\s=]+)(?=\s+\*{4})|^(\*{4}\sCRYPTEDB(64|IN)FILE:.*\s*)([\dA-F\s]+)(?=\s+\*{4})/mi',$data,$match,PREG_OFFSET_CAPTURE)) {
+   dbug($match,4,'CfgDecrypt-#');
    $pass[] = 1;							// Schlüsselring anschließen
    for($a=count($match[0])-1; $a >= 0; $a--) {
     if($match[1][$a][0])
      $data = substr_replace($data,call_user_func(__FUNCTION__,$match[1][$a][0],$pass),$match[1][$a][1],strlen($match[1][$a][0]));
     else {
-     if($match[5][$a]) {
+     if($match[5][$a][0]) {
       $match[2][$a] = $match[5][$a];
       $match[3][$a] = $match[6][$a];
       $match[4][$a] = $match[7][$a];
@@ -2383,7 +2421,7 @@ function showaccessdata($data) {			// Die Kronjuwelen aus Konfig-Daten heraussuc
   return chr(intval($data[1],8));
  $text = '';
  $config = array();
- if($konfig = konfig2array($data)) {			// Konfig als Array umwandeln
+ if($konfig = konfig2array($data)) {		// Konfig als Array umwandeln
   dbug("Stelle Zugangsdaten zusammen...");
   $access = array(
    'Mobile-Stick'		=> array(&$konfig['ar7cfg']['serialcfg'],'=number,provider,username,passwd'),
@@ -2760,7 +2798,7 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
   $out = ($ain == 0 or $ain == 253) ? "aus" : (($ain == 1 or $ain == 254) ? "an" : (($ain == 2) ? 'um' : ($ain/2)."°C"));
  elseif($cmd == 'functionbit') {				// functionbit: functionbitmask Entschlüsseln
   $name = explode(',',"HANFUN Gerät,Bit1,Lampe,Bit3,Alarm-Sensor,Taster,Heizkörperregler,Energie Messgerät,Temperatursensor,Schaltsteckdose,"
-	."AVM DECT Repeater,Mikrofon,Gruppe,HANFUN Unit,Bit14,Schaltbar,Dimmbar,Farblampe");
+	."AVM DECT Repeater,Mikrofon,Gruppe,HANFUN Unit,Bit14,Schaltbar,Dimmbar,Farblampe,Rollladen,Bit19,Luftfeuchtigkeitssensor");
   foreach($name as $key => $var) {
    if($ain % 2)
     $set[$key] = $var;
@@ -2770,10 +2808,13 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
  }
  elseif($cmd == 'template') {
   foreach($set as $var)
-   if(isset($var['template']))
+   if(isset($var['template'])) {
     foreach($var['template'] as $val)
      if($ain == $val['identifier'] or $ain == $val['id'] or strtolower($ain) == strtolower($val['name']))
-      return $val;
+      return $val;	// Template mit Device gefunden
+   }
+   elseif(ifset($var['identifier'],'/^tmp[\w-]+$/') and ($ain == $var['id'] or $ain == $var['identifier'] or strtolower($ain) == strtolower($var['name'])))
+    return $var;	// Template ohne Device gefunden
   return false;
  }
  elseif($ain === true and is_array($cmd) and !$set) {		// Type STRING aus Array weitgehend in INT/FLOAT umwandeln
@@ -2841,19 +2882,23 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
       $device[$k]['defaults']['temperature'] = $array[1];
     }
    }
+   $template = array();						// Templates ohne Devices
    if($xml = request('GET',$link,$parm."gettemplatelistinfos") and preg_match_all('!<(template)\s([^>]+)>(.*?)</\1>!s',preg_replace('/[\r\n]+/','',$xml),$list))
     foreach($list[2] as $key => $var)				// Templates durchgehen
      if(preg_match_all('/(\w+)="([^"]*)"/',$var,$array)) {
       $array = array_combine($array[1],$array[2]);
-      $array['name'] = preg_match('/<name>(.*?)<\/name>/',$list[3][$key],$m) ? $m[1] : false;
-      $array['device'] = preg_match('/<device identifier="([^"]*)"\s*\/>/',$list[3][$key],$m) ? $m[1] : false;
       if(isset($array['functionbitmask']))
        $array['functionbitname'] = call_user_func(__FUNCTION__,'functionbit',$array['functionbitmask']);
-      foreach($device as $key => $var)
-       if($var['identifier'] == $array['device']) {
-        $device[$key]['template'][] = $array+array('key' => $key); // Eintragen
-        break;
-       }
+      $array['name'] = preg_match('/<name>(.*?)<\/name>/',$list[3][$key],$m) ? $m[1] : false;
+      if($array['device'] = preg_match('/<device identifier="([^"]*)"\s*\/>/',$list[3][$key],$m) ? $m[1] : false) {
+       foreach($device as $key => $var)
+        if($var['identifier'] == $array['device']) {
+         $device[$key]['template'][] = $array+array('key' => $key); // Eintragen
+         break;
+        }
+      }
+      else
+       $template[] = $array+array('key' => $key);		// Ab Fritz!OS 7.50: Template ohne Device
      }
    $idx = array();						// ID-Index anlegen
    foreach($device as $key => $var)
@@ -2920,6 +2965,8 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
 |Modus:|".ucfirst($x['mode'])."\n";
       if(ifset($ain['temperature']) and $x = $ain['temperature'])
        $out .= "Temperatur|Sensor:|".(intval($x['celsius'])/10)."°C".(($x['offset']) ? "\n|Offset:|".preg_replace('/^(?=\d)/','+',$x['offset']/10) : "")."\n";
+      if(ifset($ain['humidity']) and (int)$x = ifset($ain['humidity']['rel_humidity']))
+       $out .= "Luftfeuchtigkeit|Sensor:|$x%\n";
       if(ifset($ain['hkr']) and $x = $ain['hkr'])
        $out .= "Heizregler|Aktuell:|".call_user_func(__FUNCTION__,'temp',$x['tist'])."
 |Eingestellt:|".call_user_func(__FUNCTION__,'temp',$x['tsoll'])."
@@ -3072,6 +3119,10 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
      dbug("Setze Template: '$tmp[name]' von: '".$device[$tmp['key']]['name']."'");
      request('GET',$link,$parm."applytemplate&ain=$tmp[identifier]");
     }
+    elseif($cmd == 'set' and $tmp = call_user_func(__FUNCTION__,'template',$ain,$template)) {	// Template setzen
+     dbug("Setze Template: '$tmp[name]'");
+     request('GET',$link,$parm."applytemplate&ain=$tmp[identifier]");
+    }
     elseif(ifset($cmd,'/on|off|trip/')) {
      $do = array('on' => 'setswitchon', 'off' => 'setswitchoff', 'trip' => 'setswitchtoggle');
      $out = request('GET',$link,$parm.$do[$cmd]."&ain=".urlencode($ain));
@@ -3130,6 +3181,12 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
       }
      }
     }
+    foreach($template as $k => $v)				// Templates ohne Devices
+     $list[] = array(
+	'ID' => $v['id'],
+	'AIN' => $v['identifier'],
+	'Name' => $v['name'],
+	'Modell' => 'Template');
     if(!array_sum($spar))					// Unnütze Spalten einsparen
      foreach($list as $key => $var) {
       if(!$spar[0])
@@ -4200,9 +4257,8 @@ $self k fdc if:fb7530_nopass.export of:fb7530_decrypt.export pass:K175.678.30.00
 	|e(p|xport)(?:(dc|-de(?:crypt|code))?)				# 4:Export 5:DeCrypt
 	|(et|(?:extra[ck]t))?(?:(dc|-de(?:crypt|code))?)		# 6:Extrakt 7:DeCrypt
 	|(f(?:ile)?)(?:(cs|-calcsum)?|(dc|-de(?:crypt|code))?|(-?json)?)# 8:File 9:CalcSum 10:DeCrypt 11:JSON
-		)$/ix')) {
+		)($)/ix')) {
     dbug($mode,3);					// Debug Parameter
-    $mode = array_pad($mode,12,null);
     $file = getArg('if');
     $pass = ($pw = getArg('pass',array())) ? reset($pw) : ""; // Multipass ;-)
     $save = getArg('of');
@@ -4265,9 +4321,11 @@ $self k fdc if:fb7530_nopass.export of:fb7530_decrypt.export pass:K175.678.30.00
       out(errmsg(0,'login'));
     }
     elseif($file = getArg('if',false,$file) and $mode[8] and !$mode[10] and !$mode[11] and is_file($file) and $data = file_contents($file) and preg_match('/^\*{4}\s+\w+.*CONFIGURATION EXPORT/',$data)) {	// Converter-Modus File -> Dir
-     $mod = ($save = getArg('of',false,$pass)) ? ((preg_match($cfg['ptar'],$save,$var)) ? (($cfg['bzip'] and ifset($var[3])) ? 4 : ((ifset($var[2])) ? 3 : 2)) : 1) : 0;
-     if($mod == 1 and (!file_exists($save) or !is_dir($save)) and $var = cfgcalcsum($data))
+     $mod = ($save = getArg('of',false,$pass)) ? (preg_match($cfg['ptar'],$save,$var) ? (($cfg['bzip'] and ifset($var[3])) ? 4 : ((ifset($var[2])) ? 3 : 2)) : 1) : 0;
+     if($mod == 1 and $mode[9] and preg_match('/\.\w+$/',$save)) {	// Soll nur eine Checksumme berechnet werden und in einer Datei geschrieben werden
+      $var = cfgcalcsum($data);
       out((file_contents($save,$var[2])) ? (($var[0] == $var[1]) ? "Konfig-Checksumme ist korrekt!" : errmsg("1:Konfig-Checksumme wurde von $var[0] auf $var[1] korrigiert!")) : errmsg("32:Konfig-Datei konnte nicht gespeichert werden!"));
+     }
      else
       out(($data = cfginfo($data,$mod,$save)) ? $data : errmsg("16:Defekte Konfig Export-Datei angegeben"));
     }
@@ -4441,7 +4499,7 @@ $self $cfg[host] kf wecker aus 0" : "")."\n");
          out(errmsg("16:Unbekannte Daten erhalten oder Komfort-Funktionen werden nicht unterstützt"));
         dbug($json,9);
         if($out)
-         print implode("\n\n",$out);
+         print implode("\n\n",$out)."\n";
        }
        elseif($do[3])							// Test
         if($data = request('POST',$page,$cmd."getData") and ifset($data,'/^\{.*\}$/') and $json = json2array($data)) {
@@ -4848,16 +4906,29 @@ $self $cfg[host] traffic /var/log/fb/counter-%F.json.gz" : ""));
    if(ifset($cfg['help']) or !getArg(true))
     out("$self [$cfg[host]] [mode:WahlHilfe|wh|Dial|d] [tel:Rufnummer] <fon:Telefon>\n
 Telefon:
-FON1-4 | ISDN/DECT | ISDN1-8 | DECT1-6 | (Keine Unterstützung für IP-Telefone)
+FON(1-3) | ISDN/DECT | ISDN(1-8) | DECT(1-6) | (Keine Unterstützung für IP-Telefone)\n
+{{{tt}Wahl-Codes: (tel) |Beschreibung: |Wahl-Codes: (tel) |Beschreibung:
+\$FON(1-3) |Analog-Telefon |\$Busy-on-Busy_(on/off) |Besetzt bei Besetzt
+\$DECT(1-6)|DECT-Telefon |\$CallForward_(on/off) |Anbietervermittlung
+\$ISDN(1-8) |ISDN-Telefon |\$CallThrough_(on/off) |Wahlregeln für CallThrough
+\$VoIP(1-10) |IP-Telefon |\$FaxSwitch_(on/off) |Faxweiche
+\$Broadcast |Rundruf |\$MWI_(on/off) |Message Waiting Indicator
+\$WLAN_(on/off) |WLAN |\$NoiseReduction_(on/off) |Rauschunterdrückung
+\$CAPI-over-TCP_(on/off) |Faxen über IP |\$ReCall_(on/off) |Rückruf für ISDN
+\$CallMonitor_(on/off) |Anrufmonitor |\$Telnetd_(on/off) |Telnetd (Nur Fritz!OS 4/5)
+\$Reset |Fritz!Box neustarten |\$FactoryReset |Fritz!Box auf Werkseinstellungen zurücksetzen}}\n
 Ab OS 6.69 ist bei Telefonänderung eine Zwei-Faktor-Authentisierung erforderlich, falls aktiviert".(ifset($cfg['help'],'/[ab]/i') ? "\n
 Beispiele:
 $self $cfg[host] mode:wahlhilfe tel:0123456789 fon:isdn/dect
 $self $cfg[host] dial $qt#96*7*$qt
-$self $cfg[host] wh . -pw:geheim" : ""));
+$self $cfg[host] wahlhilfe $qt\$wlan_aus$qt
+$self $cfg[host] wahlhilfe $qt\$CallMonitor_on$qt
+$self $cfg[host] wh $qt\$voip2$qt
+$self $cfg[host] wh ." : ""));
    elseif($tel = getArg('tel') and ($fon = getArg('fon') or 1))
-    if($sid = (ifset($cfg['bsid'])) ? $cfg['bsid'] : login(0,0,(bool)$fon)) {
+    if($sid = (ifset($cfg['bsid'])) ? $cfg['bsid'] : login(0,0,$tfa = $fon && getArg('-tf'))) {
      out(($cfg['bsid'] or $cfg['fiwa'] < 530 or isset($cfg['auth']['Dial']))
-	? ((dial($tel,$fon)) ? "Rufnummer wurde gewählt" : errmsg(0,'dial'))
+	? ((dial($tel,$fon,$tfa)) ? "Rufnummer wurde gewählt" : errmsg(0,'dial'))
 	: errmsg("8:Benutzer hat nicht das Recht für die Wahlhilfe"));
      if(!ifset($cfg['bsid']))
       logout($sid);
