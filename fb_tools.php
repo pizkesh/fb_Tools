@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.37 (c) GPL 23.03.2023 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.38 (c) GPL 01.04.2023 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -484,6 +484,8 @@ function out($str,$mode=0,$lf=PHP_EOL) {		// Textconvertierung vor der ausgabe (
    $str .= $lf;
   if($mode & 1<<2)						// Unnötige Whitespaces im Debug-Modus löschen
    $str = preg_replace('/(?<=\n\n|\r\n\r\n)\s+$/','',$str);
+  if(isset($cfg['anon']) and is_array($cfg['anon']))		// Möglichkeit die Ausgabe zu anonymisieren
+   $str = preg_replace(array_keys($cfg['anon']),array_values($cfg['anon']),$str);
   if($cfg['oput'] and !($mode & 1<<2))				// Ausgabe speichern
    file_contents($cfg['oput'],textTable($str,-1),8);
   if(ifset($cp['d']) and preg_match_all('/(.)(.)/',base64_decode(
@@ -1002,8 +1004,8 @@ function array2json($array,$opt=0,$c=0) {		// Macht aus einem Array eine JSON-Te
    foreach($array as $key => $var)
     $str .= ($ac ? "" : (($opt&2 and preg_match('/^(?!\d)\w+$/',$key)) ? $key : '"'.$key.'"').":").(is_bool($var) ? ($var ? "true" : "false")
 	: (is_string($var) ? '"'.preg_replace_callback('/(?P<'.($opt&4 ? 'u' : 's').'>[\x00-\x1f"\\\\\/])/',__FUNCTION__,$opt&1 ? utf8($var,1) : $var).'"'
-	: (is_numeric($var) ? $var : ((is_array($var) and !($opt&4 and $key == 'GLOBALS') and $c < $GLOBALS['cfg']['jsdp'])
-	? call_user_func(__FUNCTION__,$var,$opt,$c+1) : "null")))).",";
+	: (is_numeric($var) ? $var : ((is_array($var) and $key !== 'GLOBALS' and $c < $GLOBALS['cfg']['jsdp'])
+	? call_user_func(__FUNCTION__,$var,$opt,$c+1) : ":null")))).",";
    $str = ($ac ? "[" : "{").substr($str,0,-1).($ac ? "]" : "}");
   }
  return isset($str) ? $str : false;
@@ -1796,7 +1798,7 @@ function boxinfo($data=false,$mode=false) {		// jason_boxinfo.xml / juis_boxinfo
   }
   if($date)
    $array['Boxtime'] = 'Aktuelle Uhrzeit|'.date('d.m.Y H:i:s',strtotime($date));
-  $data = textTable(implode("\n",$array));
+  $data = textTable(out(implode("\n",$array),1));
   dbug($body,6);
   if($mode) {						// RAW-Daten mit zurückgeben
    array_unshift($body,$data);
@@ -1980,7 +1982,7 @@ function supportdataextrakt($data,$mode=0,$file='') {	// Supportdaten extrahiere
     foreach(array($a,$a+ceil(count($list)/2)) as $b)
      if(isset($list[$b]))
       $val[$a] = ((isset($val[$a])) ? $val[$a]."||" : "").$list[$b][0]."| ".$list[$b][1]." Bytes";
-    $info = textTable(implode("\n",$val));
+    $info = textTable(out(implode("\n",$val),1));
   }
   else
    dbug("Das zerlegen der Supportdaten ist fehlgeschlagen");
@@ -2198,7 +2200,7 @@ function cfginfo($data,$mode=0,$file='',$text=false) {	// Konfiguration in Einze
   if(ifset($vars['FirmwareVersion']))
    $list .= "Firmware: $vars[FirmwareVersion]\n";
   return $list."Checksum: $crc[0]".((!$mode and $text) ? "" : " (".(($crc[0] == $crc[1]) ? "OK" : "Inkorrekt! - Korrekt: $crc[1]").")")."\n\n"
-	.textTable(implode("\n",$val))."\n".((!$mode and $text) ? $text : '');
+	.textTable(out(implode("\n",$val),1))."\n".((!$mode and $text) ? $text : '');
  }
  else
   return errmsg('16:Keine Konfig-Datei',__FUNCTION__);
@@ -2580,7 +2582,7 @@ function showaccessdata($data) {			// Die Kronjuwelen aus Konfig-Daten heraussuc
        $data[$k] = "$k=$v";
      $keys[$key] = "|$key|->|".str_replace('|','\|',implode(', ',(array)$data));
     }
-    $text .= "\n$name\n".textTable(implode("\n",$keys))."\n";
+    $text .= "\n$name\n".textTable(out(implode("\n",$keys),1))."\n";
    }
  }
  else
@@ -2806,15 +2808,10 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
   }
   return $set;
  }
- elseif($cmd == 'template') {
+ elseif($cmd == 'template') {					// Templates suchen
   foreach($set as $var)
-   if(isset($var['template'])) {
-    foreach($var['template'] as $val)
-     if($ain == $val['identifier'] or $ain == $val['id'] or strtolower($ain) == strtolower($val['name']))
-      return $val;	// Template mit Device gefunden
-   }
-   elseif(ifset($var['identifier'],'/^tmp[\w-]+$/') and ($ain == $var['id'] or $ain == $var['identifier'] or strtolower($ain) == strtolower($var['name'])))
-    return $var;	// Template ohne Device gefunden
+   if(ifset($var['identifier'],'/^tmp[\w-]+$/') and ($ain == $var['id'] or $ain == $var['identifier'] or strtolower($ain) == strtolower($var['name'])))
+    return $var;
   return false;
  }
  elseif($ain === true and is_array($cmd) and !$set) {		// Type STRING aus Array weitgehend in INT/FLOAT umwandeln
@@ -2881,24 +2878,30 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
      if(preg_match_all('/<temp\b[^\d>]*(\d+)[^>]*\/>/s',$xml,$array))	// Farbtemperatur extrahieren
       $device[$k]['defaults']['temperature'] = $array[1];
     }
+    if(isset($device[$k]['template']) and $device[$k]['template'] === array(null))	// Unnötige Einträge entfernen
+     $device[$k]['template'] = array();
    }
    $template = array();						// Templates ohne Devices
    if($xml = request('GET',$link,$parm."gettemplatelistinfos") and preg_match_all('!<(template)\s([^>]+)>(.*?)</\1>!s',preg_replace('/[\r\n]+/','',$xml),$list))
     foreach($list[2] as $key => $var)				// Templates durchgehen
      if(preg_match_all('/(\w+)="([^"]*)"/',$var,$array)) {
       $array = array_combine($array[1],$array[2]);
+      $array['key'] = $key;
       if(isset($array['functionbitmask']))
        $array['functionbitname'] = call_user_func(__FUNCTION__,'functionbit',$array['functionbitmask']);
       $array['name'] = preg_match('/<name>(.*?)<\/name>/',$list[3][$key],$m) ? $m[1] : false;
-      if($array['device'] = preg_match('/<device identifier="([^"]*)"\s*\/>/',$list[3][$key],$m) ? $m[1] : false) {
-       foreach($device as $key => $var)
-        if($var['identifier'] == $array['device']) {
-         $device[$key]['template'][] = $array+array('key' => $key); // Eintragen
-         break;
-        }
+      $array['device'] = preg_match_all('/<device identifier="([^"]*)"\s*\/>/',$list[3][$key],$m) ? $m[1] : array();
+      $array['devices'] = array();
+      if($array['device']) {
+       foreach($array['device'] as $k => $v)
+        foreach($device as $key => $var) {
+         if($var['identifier'] == $v) {
+          $device[$key]['template'][] = $c;			// Eintragen
+          $array['devices'][] = $device[$key]['name'];
+         }
+       }
       }
-      else
-       $template[] = $array+array('key' => $key);		// Ab Fritz!OS 7.50: Template ohne Device
+      $template[$c = count($template)] = $array;
      }
    $idx = array();						// ID-Index anlegen
    foreach($device as $key => $var)
@@ -2915,16 +2918,19 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
    if(!$ain and $cmd == 'array')
     return $device;
    if($ain) {							// Einzelnen Aktor Schalten oder auslesen
+    $tmp = array();
     foreach($device as $v)
      if($ain == $v['id'] or preg_replace('/\W/','',strtoupper($ain)) == preg_replace('/\W/','',$v['identifier']) or strtolower($ain) == strtolower($v['name'])) {
       dbug("Aktor/Gruppe '$ain' gefunden",9);
       $ain = $v;
       break;
      }
+    if(!is_array($ain))						// Ist Template
+     $tmp = call_user_func(__FUNCTION__,'template',$ain,$template);
     if($cmd == 'array')
      return $ain;
     if(is_array($ain))
-     if($cmd == 'info') {
+     if($cmd == 'info') {					// Aktordaten
       $out = "Hauptdaten|Name:|$ain[name]
 |AIN:|$ain[identifier]
 |ID:|$ain[id]
@@ -2938,7 +2944,7 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
       if(ifset($ain['template'])) {
        $array = array();
        foreach($ain['template'] as $var)
-        $array[] = $var['name'];
+        $array[] = $template[$var]['name'];
        $out .= "|Template:|".implode(", ",$array)."\n";
       }
       if(ifset($ain['groupinfo'])) {
@@ -2986,7 +2992,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
       if(isset($ain['functionbitname'][2])) {			// Lampe
        $out .= "Lampe";
        if(ifset($ain['levelcontrol']) and $x = $ain['levelcontrol'])
-        $out .= "|Helligkeit:|".($v = (isset($x['levelpercentage']) ? $x['levelpercentage'] : (isset($x['level']) ? floor($x['level']/2.55) : 'Unbekannt')))."%\n";
+        $out .= "|Helligkeit:|".($v = (isset($x['levelpercentage']) ? intval($x['levelpercentage']) : (isset($x['level']) ? floor($x['level']/2.55) : 'Unbekannt')))."%\n";
        if(ifset($ain['colorcontrol']) and $x = $ain['colorcontrol']) {
         if(isset($x['hue']) and $h = $x['hue'] and isset($ain['defaults']['hue'])) {
          if(isset($ain['defaults']['hue'][$h]))
@@ -3013,7 +3019,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
          if(abs(intval($h) - $i * 120) < 120)
           $c[$i % 3] = 1 - ((max(60,abs(intval($h) - $i * 120)) - 60) / 60);
         for($h = max($c), $i = 0; $i < 3; $i++)
-         $c[$i] = round(($c[$i] + ($h - $c[$i]) * (1 - $s / 100)) * 255 * ($v / 100));
+         $c[$i] = round(($c[$i] + ($h - $c[$i]) * (1 - intval($s) / 100)) * 255 * (intval($v) / 100));
         $out .= sprintf("|RGB-Farbwert:|#%02X%02X%02X\n",$c[0],$c[1],$c[2]);
        }
       }
@@ -3024,7 +3030,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
 |AIN:|$v[identifier]
 |ID:|$v[id]".((ifset($v['lastpressedtimestamp'])) ? "\n|Zuletzt betätigt:|".date('d.m.Y H:i:s',$v['lastpressedtimestamp'])." Uhr" : "")."\n";
       }
-      if(ifset($ain['etsiunitinfo']) and $x = $ain['etsiunitinfo'])	// HAN-FUN Unit/Gerät
+      if(ifset($ain['etsiunitinfo']) and $x = $ain['etsiunitinfo'])// HAN-FUN Unit/Gerät
        $out .= "HAN-FUN Unit|Type:|$x[unittypename]\n|Interfaces:|".implode(", ",$x['interfacename'])."\n";
       if($cfg['dbug'])						// Debug-Modus
        foreach($ain as $key => $var)
@@ -3115,10 +3121,6 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
      }
      else
       $out = errmsg("8:Aktor ist nicht verbunden bzw. OFFLINE!",__FUNCTION__);
-    elseif($cmd == 'set' and $tmp = call_user_func(__FUNCTION__,'template',$ain,$device)) {	// Template setzen
-     dbug("Setze Template: '$tmp[name]' von: '".$device[$tmp['key']]['name']."'");
-     request('GET',$link,$parm."applytemplate&ain=$tmp[identifier]");
-    }
     elseif($cmd == 'set' and $tmp = call_user_func(__FUNCTION__,'template',$ain,$template)) {	// Template setzen
      dbug("Setze Template: '$tmp[name]'");
      request('GET',$link,$parm."applytemplate&ain=$tmp[identifier]");
@@ -3127,11 +3129,18 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
      $do = array('on' => 'setswitchon', 'off' => 'setswitchoff', 'trip' => 'setswitchtoggle');
      $out = request('GET',$link,$parm.$do[$cmd]."&ain=".urlencode($ain));
     }
+    elseif($tmp and $cmd == 'info') {				// Template Infos ausgeben
+     $out = "Template|Name:|$tmp[name]\n|AIN:|$tmp[identifier]\n|ID:|$tmp[id]\n";
+     if($tmp['functionbitname'])
+      $out .= "|Funktionen:|".implode(", ",$tmp['functionbitname'])."\n";
+     if($tmp['devices'])					// Aktoren-Liste ausgeben
+      $out .= "|Aktor".((count($tmp['devices']) > 1) ? "en" : "").":|".implode(", ",$tmp['devices'])."\n";
+    }
     else
-     $out = errmsg("8:Aktor '$ain' nicht gefunden!",__FUNCTION__);
+     $out = errmsg("8:Aktor/Vorlage '$ain' nicht gefunden!",__FUNCTION__);
    }
    elseif($cmd == 'json')
-    $out = array2json($device,5)."\n";
+    $out = array2json(array('device' => $device, 'template' => $template),5)."\n";
    else {							// Device-Liste zurückgeben
     $list = array();
     $spar = array(0,0);
@@ -3170,16 +3179,6 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
        $val = "online";						// Unbekannt
      }
      $list[$k]['Status'] = $val;
-     if(isset($device[$k]['template'])) {			// Templates
-      $array = array();
-      foreach($device[$k]['template'] as $key => $var) {
-       $array['ID'] = $var['id'];
-       $array['AIN'] = $var['identifier'];
-       $array['Name'] = $var['name'];
-       $array['Modell'] = 'Template';
-       $list["$k.$key"] = $array;
-      }
-     }
     }
     foreach($template as $k => $v)				// Templates ohne Devices
      $list[] = array(
@@ -3310,9 +3309,9 @@ function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
 
 # Eigentlicher Programmstart
 if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
- $pmax = $argc;		// Anzahl der Parameter
- $pset = 1;		// Argumentenzähler
- $opts = "";		// Kontext-Optionen
+ $pmax = $argc;	// Anzahl der Parameter
+ $pset = 1;	// Argumentenzähler
+ $opts = "";	// Kontext-Optionen
 
 # Drag'n'Drop Modus
  if(ifset($cfg['drag']) and $pset+1 == $pmax and file_exists($argv[$pset]) and is_file($argv[$pset])) {
@@ -4493,7 +4492,7 @@ $self $cfg[host] kf wecker aus 0" : "")."\n");
            else
             dbug(array($grp => $lst));
          foreach($out as $key => $var)
-          $out[$key] = $names[$key].":\n".texttable(out($head[$key]."\n$var",1),0,"|","\n","|"," ");
+          $out[$key] = $names[$key].":\n".textTable(out($head[$key]."\n$var",1),0,"|","\n","|"," ");
         }
         else
          out(errmsg("16:Unbekannte Daten erhalten oder Komfort-Funktionen werden nicht unterstützt"));
@@ -4756,7 +4755,7 @@ $self $cfg[host] sh json file.json" : "")."\n");
       }
       else
        if($data = smarthome($val,0,$set))
-        print texttable(out(preg_replace('/\b((?<=aus|offline$)|(?=an|online$))/m',' ',$data),1))."\n";
+        print textTable(out(preg_replace('/\b((?<=aus|offline$)|(?=an|online$))/m',' ',$data),1))."\n";
        else
         out(errmsg(0,'smarthome'));
      }
@@ -4878,7 +4877,7 @@ $self $cfg[host] traffic /var/log/fb/counter-%F.json.gz" : ""));
 	."\n";
       }
       if($out)
-       out(textTable($out));
+       out(textTable(out($out,1)));
       if(isset($traffic['Counter'])) {
        $out = "";
        $val = $traffic['Counter'];
@@ -4888,7 +4887,7 @@ $self $cfg[host] traffic /var/log/fb/counter-%F.json.gz" : ""));
         $out .= "Zeit-Budget| ".intval(number_format($val['time'] / 60),0,',','.').":".str_pad($val['time'] % 60,2,0,STR_PAD_LEFT)
 	." von ".number_format(intval($val['maxtime'] / 60),0,',','.').":".str_pad($val['maxtime'] % 60,2,0,STR_PAD_LEFT)."\n";
        if($out)
-        out("\n".textTable($out));
+        out("\n".textTable(out($out,1)));
       }
      }
      else
@@ -4941,7 +4940,7 @@ $self $cfg[host] wh ." : ""));
   elseif((ifset($val['rp']) or ifset($val['tg'])) and ifset($cfg['a1st'])) {	// Test-Funktion
    if($val['rp'])					// Test RP
     out(($pass = getArg('pass','/^\w+$/0')) ? ($val = getupnppath('LANConfigSecurity')) ? (($val = upnprequest($val[1],$val[0],'ResetWebUi',$pass)) ? $val : errmsg("64:Fehlgeschlagen!"))
-	: str_rot13($cfg['a1st'][4]) : "$self ".$cfg['a1st'][2].(ifset($cfg['help'],'/[ab]/i') ? "\n\nBeispiele:\n$self fritz.box rp sonnig1337" : ""));
+	: str_rot13($cfg['a1st'][4]) : "$self ".$cfg['a1st'][2].(ifset($cfg['help'],'/[ab]/i') ? "\n\nBeispiele:\n$self $cfg[host] rp sonnig1337" : ""));
    elseif($val['tg'])					// Test TG
     if((float)phpversion() >= 5.12) {
      if($mac = getArg('maca','/^[\da-f]{2}(?:[:-][\da-f]{2}){5}$/i0') and $a = ifset($cfg['a1st'][0],'/T\w+(?=\s)/')) {
@@ -4956,7 +4955,7 @@ $self $cfg[host] wh ." : ""));
       out("\n\n".str_rot13($cfg['a1st'][4]));
      }
      else
-     out("$self ".$cfg['a1st'][3].(ifset($cfg['help'],'/[ab]/i') ? "\n\nBeispiele:\n$self fritz.box tg 04:08:15:16:23:42" : ""));
+     out("$self ".$cfg['a1st'][3].(ifset($cfg['help'],'/[ab]/i') ? "\n\nBeispiele:\n$self [$cfg[host]] tg 04:08:15:16:23:42" : ""));
     }
     else
      out(errmsg("64:Es wird mindestens PHP 5.1.2 benötigt"));
