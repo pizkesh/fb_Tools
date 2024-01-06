@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.39 (c) GPL 20.12.2023 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.40 (c) GPL 06.01.2024 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -100,14 +100,18 @@ if(!function_exists('strftime')) {			// http://php.net/strftime
    $time = strtotime($time);
   if(!$time)
    $time = time();
-  if(preg_match_all('/(\w)(\w(?=\w)|\w.*?(?=;|$))/',"AlBFGoHHIhMiPaSsVWYYZTaDbMddhMmmpAsUuNwwyyzOicJrfuKBLLNIoSvZDm/d/y;xm/d/y;FY-m-d;RH:i;TH:i:s;XH:i:s;rh:i:s A;cD M j H:i:s Y;Oj.n.Y, H:i:s;qj.n.Y;QH:i:s",$m))
+  if(preg_match_all('/(\w)(\w(?=\w)|\w.*?(?=;|$))/',"AlBFGoHHIhMiPaSsVWYYZTaDbMddhMmmpAsUuNwwyyzOfuKBLLNIoSvZDm/d/y;xm/d/y;FY-m-d;RH:i;TH:i:s;XH:i:s;rh:i:s A;cD M j H:i:s Y;Oj.n.Y, H:i:s;qj.n.Y;QH:i:s",$m))
    $c = array_combine($m[1],$m[2]);
   while(preg_match('/%(-?)(\w|%)/',substr($data,$last),$m,PREG_OFFSET_CAPTURE)) {
-   $new = isset($c[$a = $m[2][0]]) ? date($c[$a],$time) : (($a == 'U') ? substr("0".(floor((date('z',$time) + date('N',strtotime(date('Y',$time)."-01-01"))) / 7)),-2)
-	: (($a == 'j') ? substr("00".(date('z',$time) + 1),-3) : (($a == 'C') ? floor(date('Y',$time) / 100) : (($a == 'g') ? substr(date('o',$time),-2)
+   $new = isset($c[$a = $m[2][0]]) ? date($c[$a],$time)	: (($a == 'C') ? floor(date('Y',$time) / 100) : (($a == 'g') ? substr(date('o',$time),-2)
+	: (($a == 'j') ? substr("00".(date('z',$time) + 1),-3) : (($a == 'E') ? date('U',$time) % 864e2 + date('Z',$time)
+	: (($a == 'U') ? substr("0".(floor((date('z',$time) + date('N',strtotime(date('Y',$time)."-01-01"))) / 7)),-2)
 	: (($a == 'W') ? substr("0". floor((date('z',$time) + (($a = date('N',strtotime(date('Y',$time)."-01-01")) - 1 % 7) ? $a : 7)) / 7),-2)
-	: (($a == 'E') ? date('U',$time) % 864e2 + date('Z',$time) : (($c = strpos(' ekl',$a)) ? substr(" ".date(substr(" jGg",$c,1),$time),-2)
-	: preg_replace('/^%\w$/','',strtr($m[0][0],array("%n" => "\n", "%t" => "\t", "%-n" => "\n", "%-t" => "\t", "%%" => "%"))))))))));
+	: (($a == 'i' and $y = date('Y',$time) and $a = floor(1 + $y / 100) and $b = $y % 19 + 1 and $c = floor(3 * $a / 4) - 12
+	and $d = (11 * $b + 20 + floor((8 * $a + 5 ) / 25) - 5 -$c) % 30 and $d = 44 - $d -($d == 25 and $b > 11 or $d == 24 | 0)
+	and $d += ($d < 21 | 0) * 30) ? date('z',strtotime("$y-03-00 +".($d + 7 - (floor(5 * $y / 4) - $c - 10 + $d) % 7)." days")) + 1
+	: (($a == 'J') ? date($m[1][0] ? 'c' : 'r',$time) : (($c = strpos(' ekl',$a)) ? substr(" ".date(substr(" jGg",$c,1),$time),-2)
+	: preg_replace('/^%\w$/','',strtr($m[0][0],array("%n" => "\n", "%t" => "\t", "%-n" => "\n", "%-t" => "\t", "%%" => "%"))))))))))));
    $data = substr_replace($data,$m[1][0] ? preg_replace('/^([+-]?)[0\s]*(\d+?)$/','$1$2',$new) : $new,$last + $m[0][1],strlen($m[0][0]));
    $last += strlen($m[0][0]) + $m[0][1];
   }
@@ -623,7 +627,7 @@ function phperr($no,$str,$file,$line) {			// PHP-Fehler Debuggen
  return false;
 }
 function makedir($dir,$mode=1) {			// Erstellt ein Verzeichnis und wechselt dorthin
- if(!$dir or ifset($dir,$GLOBALS['cfg']['ptar']))	// Self-Dir und Archive nicht bearbeiten
+ if(!$dir or ifset($dir,$GLOBALS['cfg']['ptar']) or ifset($dir,'/^php:/i'))	// Self-Dir, php: und Archive nicht bearbeiten
   return true;
  $dir = preg_replace('/[\\\\\/]+$/','',$dir);		// Abschlussshlash entfernen
  if(strpos($dir,'%') !== false)				// strftime auflösen (Problematische Zeichen werden umgewandelt)
@@ -1477,9 +1481,9 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
  elseif(is_bool($pass) and !$pass and !$sid) {		// Firmware-Version ermitteln
   if($cfg['fiwa'] == 100) {
    dbug("Ermittle Boxinfos");
-   if($data = request('GET','/jason_boxinfo.xml') and preg_match_all('/<([jeq]:(\w+))>([^<>]+)<\/\1>/m',$data,$array)) { // BoxInfos holen
-    dbug($array,4);
-    $cfg['boxinfo'] = array_combine($array[2],$array[3]);
+   if($data = request('GET','/jason_boxinfo.xml')) { // BoxInfos holen
+    dbug($data,4);
+    $cfg['boxinfo'] = xml2array(preg_replace('/\b[jeq]:(?=\w)/','',$data));
     $cfg['boxinfo']['Time'] = strtotime($cfg['http']['Date']);
     if(preg_match('/^\d+\.0*(\d+?)\.(\d+)(-\d+)?$/',$cfg['boxinfo']['Version'],$var)) // Firmware-Version sichern
      $cfg['fiwa'] = $var[1].$var[2];
@@ -1620,7 +1624,7 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
     return errmsg("Zwei-Faktor-Authentisierung fehlgeschlagen",__FUNCTION__);
    }
   }
-  return ($cfg['sid'] = $sid) ? $sid : errmsg(($var = ":Anmeldung fehlgeschlagen$err" and !ifset($pass,'/^[ -~]+$/')) ?
+  return ($cfg['sid'] = $sid) ? $sid : errmsg(($var = ":Anmeldung fehlgeschlagen$err".($pass ? " (Kennwort abgewiesen)" : "") and !ifset($pass,'/^[ -~]+$/')) ?
 	"5$var\nHinweis: Das Login-Kennwort enthält Sonderzeichen, die bei unterschiedlicher Zeichenkodierung Probleme bereiten können" : "4$var",__FUNCTION__);
  }
 }
@@ -2942,7 +2946,7 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
     if($cmd == 'array')
      return $ain;
     if(is_array($ain))
-     if($cmd == 'info') {					// Aktordaten
+     if($cmd == 'info') {					// Aktordaten	(Info Ausgeben)
       $out = "Hauptdaten|Name:|$ain[name]
 |AIN:|$ain[identifier]
 |ID:|$ain[id]
@@ -2952,7 +2956,8 @@ function smarthome($cmd=0,$ain=0,$set=array(),$sid=0) {	// SmartHome Geräteliste
 .((ifset($ain['fwversion']) and (float)$ain['fwversion']) ? "\n|Firmware:|$ain[fwversion]" : "")
 .((isset($ain['txbusy'])) ? "\n|Beschäftigt:|".(($ain['txbusy']) ? "Ja" : "Nein") : "")
 .((ifset($ain['simpleonoff'])) ? "\n|Schaltzustand:|A".(($ain['simpleonoff']['state']) ? "n" : "us") : "")
-.((ifset($ain['battery'])) ? "\n|Batterie:|$ain[battery]%".(($ain['batterylow']) ? " (Schwach)" : "") : "")."\n";
+.(($a = ifset($ain['battery']) or isset($ain['link']) and $a = ifset($ain['link']['battery'])) ? "\n|Batterie:|$a%"
+	.(($ain['batterylow'] or isset($ain['link']) and ifset($ain['link']['batterylow'])) ? " (Schwach)" : "") : "")."\n";
       if(ifset($ain['template'])) {
        $array = array();
        foreach($ain['template'] as $var)
@@ -3042,6 +3047,8 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
 |AIN:|$v[identifier]
 |ID:|$v[id]".((ifset($v['lastpressedtimestamp'])) ? "\n|Zuletzt betätigt:|".date('d.m.Y H:i:s',$v['lastpressedtimestamp'])." Uhr" : "")."\n";
       }
+      if(isset($ain['functionbitname'][4]) and isset($ain['alert']))	// Alarmsensor (Fenster Kontakt)
+       $out .= "Alarm-Sensor|Fenster:|".($ain['alert']['state'] ? "Geöffnet" : "Geschlossen")."\n";
       if(ifset($ain['etsiunitinfo']) and $x = $ain['etsiunitinfo'])// HAN-FUN Unit/Gerät
        $out .= "HAN-FUN Unit|Type:|$x[unittypename]\n|Interfaces:|".implode(", ",$x['interfacename'])."\n";
       if($cfg['dbug'])						// Debug-Modus
@@ -3050,7 +3057,7 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
          unset($ain[$key]);
       dbug($ain,9);
      }
-     elseif($ain['present']) {
+     elseif($ain['present']) {					// Verschiedene Kommandos
       $do = array('on' => 'setswitchon', 'off' => 'setswitchoff', 'trip' => 'setswitchtoggle');
       $d0 = array_flip(array('off','on','trip'));
       $aid = str_replace(' ','',$ain['identifier']);
@@ -3187,6 +3194,8 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
        $val = call_user_func(__FUNCTION__,'temp',$v['hkr']['tsoll']);
       elseif(isset($v['simpleonoff']['state']))			// Schaltlampe
        $val = ($v['simpleonoff']['state']) ? "an" : "aus";
+      elseif(isset($v['alert']))				// Alarm-Sensor (Fenster Kontakt)
+       $val = ($v['alert']['state']) ? "offen" : "geschlossen";
       else
        $val = "online";						// Unbekannt
      }
