@@ -12,7 +12,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.42 (c) GPL 20.01.2025 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.43 (c) GPL 01.02.2025 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -33,6 +33,7 @@ if($ver = "fb_tools 0.42 (c) GPL 20.01.2025 by Michael Engelke <https://mengelke
 	'pcre'	=> 64*1024*1024,	//	pcre.backtrack_limit (RegEx)
 	'meli'	=> 128*1024*1024,	//	Memory Limit
 	'upda'	=> 60*60*24*100,	// -nu	Auto-Update-Check Periode (Kein Update-Check: 0)
+	'uptp'	=> 60*60*24,		//	Auto-Update-Check Touch-Periode
 	'json'	=> 0,			// -oj	Nutze json_decode (0: never, 1:try, 2:force)
 	'wrap'	=> 'auto',		// -w	Manueller Wortumbruch (Kein Umbruch: 0)
 	'char'	=> 'auto',		// -c	Zeichenkodierung der Console (auto/ansi/oem/utf8)
@@ -50,6 +51,7 @@ if($ver = "fb_tools 0.42 (c) GPL 20.01.2025 by Michael Engelke <https://mengelke
 	'fbtp'	=> 'plugins',		//	Plugin-Pfad
 	'libs'	=> 'libs',		//	PHP-Bibliotheken
 	'argn'	=> '\w+:\/\/|\w:|[\da-f]{2}:',#	Args-Filter
+	'coki'	=> true,		// -nc	Cookies anzeigen
 	'help'	=> false,		// -h	Hilfe ausgeben
 	'dbug'	=> false,		// -d	Debuginfos ausgeben
 	'oput'	=> false,		// -o	Ausgaben speichern
@@ -60,9 +62,9 @@ if($ver = "fb_tools 0.42 (c) GPL 20.01.2025 by Michael Engelke <https://mengelke
 	'uport'	=> array(443,80),	//	Ports für die Update-Verbindung
 	'touch'	=> ".touch",		//	Workaround, wenn fb_Tools nicht schreiben kann/darf
 	'usrcfg'=> 'fb_config',		//	Name der Benutzerkonfiguration
-	'usrsys'=> '/^(root|systemd?)$/i',//	Systemuserer die häufig für Crondienste benutzt werden
+	'usrsys'=> '/^(root|systemd?)$/i',//	Systemuser die häufig für Crondienste benutzt werden
 	'usrfmt'=> array('json','php'),	//	Weitere Unterstützte Formate für die User-Konfig
-	'cfgall'=> false,		//	nur die erste Konfig-Datei laden oder ALLE laden
+	'cfgall'=> false,		//	Nur die erste Konfig-Datei laden oder ALLE laden
 	'gz'	=> 9,			// -gz	ZIP Deflate Pack Level
  ) as $key => $var)
   if(!isset($cfg[$key]))		//	Existiert die Variable schon
@@ -1759,7 +1761,7 @@ function supportcode($str = false) {			// Supportcode aufschlüsseln
  if(!$str)
   $str = request('GET','/cgi-bin/system_status');
  if($str and preg_match('/^\s*(?:(?:<[^>]+>\s*)*|System Status[^-]*-*[\s\r\n]*)?([^<>\r\n]+)/',$str,$m)
-	and preg_match('/^([^-]+(?:-C)?)-(-(?=-)|[AB]|Ohne[^-]*)-(.*)$/',$m[1],$m[]) and count($m[] = preg_split('/(?<!-)-|-(?=\w)/',$m[2][3])) > 3) {
+	and preg_match('/^([^-]+(?:-C)?)-(-(?=-)|[AB]|Ohne[^-]*|[CK]ab[le]{2})-(.*)$/',$m[1],$m[]) and count($m[] = preg_split('/(?<!-)-|-(?=\w)/',$m[2][3])) > 3) {
   $m = array_merge(array($m),array_slice($m[2],1,2),$m[3]);	// Alles zusammenführen
   dbug($m,4);
   $out = "Modell|$m[1]";				// Modell
@@ -3429,6 +3431,12 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? ((ifs
       }
       elseif(ifset($cmd,'/open|close|stop/i') and isset($ain['etsiunitinfo']['interfacename'][281]))	// Rollläden
        $out = (request('GET',$link,$parm."setblind&target=".strtolower($cmd)."&ain=$aid")) ? "$ain[name] wurde geschaltet" : "";
+      elseif(isset($ain['functionbitname'][4]) and ifset($cmd,'/test/') and isset($ain['alert'])) {	// Alarmsensor (Fenster Kontakt)
+       $var = $ain['alert']['state'];
+       $out = "Alarm-Sensor:".($var ? "Geöffnet" : "Geschlossen")."\n";
+       if($var)
+        errmsg("1:$out",__FUNCTION__);
+      }
       if(!$out)
        $out = errmsg("64:Aktor unterstützt diese Funktion nicht!",__FUNCTION__);
       elseif(ifset($out,'/^\d+$/'))
@@ -3551,7 +3559,6 @@ function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
   $cfg['dbcd'] = realpath('.').'/';			// Current_Dir für Debug-Daten
   $cfg['desc'] = '/['.preg_quote(preg_replace('!/.*$!','',$cfg['fesc']),'/').']+/';
   $cfg['fesc'] = '/['.preg_quote($cfg['fesc'],'/').']+/';
-  $cfg['uptp'] = 60*60*24;				// Auto-Update-Check Touch-Periode
   $cfg['head'] = array('User-Agent' => "$Self $ver[2] {$cfg['php'][1]} PHP {$cfg['php'][0]}/{$cfg['php'][2]} ({$cfg['php'][4]} Bit) $cfg[ssl]"); // Fake UserAgent
   $cfg['fail'] = array();
   $cfg['uplink'] = array(
@@ -3591,7 +3598,7 @@ function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
    header_remove('X-Powered-By');
   }
   if(!isset($cfg['pscm']) or !is_array($cfg['pscm']))	// Preset für den Cron-Modus
-   $cfg['pscm'] = array('char' => '7bit', 'wrap' => 0, 'upda' => 0, 'uplink' => 0);
+   $cfg['pscm'] = array('upda' => 0, 'uplink' => 0, 'cron' => 1);
   if(ifset($cfg['cron']))				// Verschiedene Funktionen einfach für Cron-Dienste abschalten
    foreach($cfg['pscm'] as $key => $var)
     $cfg[$key] = $var;
@@ -3812,6 +3819,8 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
     $cfg['proxy'] = $var;
    elseif($key == 'pp' and is_dir($var))			// Plugin-Path setzen
     $cfg['fbta'] = array(realpath($var));
+   elseif($key == 'nc')						// Keine Cookies Anzeigen
+    $cfg['coki'] = ifset($var,'/^[0-1]$/') ? intval($var) : 0;
    elseif($key == 'nu')						// Kein Update-Check
     $cfg['upda'] = is_bool($var) ? -1 : intval($var);
    elseif($key == 'ot')						// Strftime auf Original setzen
@@ -3862,12 +3871,15 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
   error_reporting(0);			// Fehler-Meldungen deaktivieren!
 
 # Consolen Breite automatisch ermitteln
- if(ifset($cfg['wrap'],'auto') and !ifset($cfg['cron'])) {
-  if(ifset($cfg['os'],'/darwin|linux/i'))	// Linux/Mac
+ if(ifset($cfg['wrap'],'auto')) {
+  $cfg['wrap'] = 0;			// Bei fehlgeschlag -> Wrap deaktiviert
+  if($var = getenv('COLUMNS') or $var = getenv('COLS'))
+   $cfg['wrap'] = intval($var);
+  elseif(ifset($cfg['cron']));
+  elseif(ifset($cfg['os'],'/darwin|linux/i'))	// Linux/Mac
    $cfg['wrap'] = (($var = (int)getenv('COLUMNS'))
 	or file_exists('/bin/stty')	and $var = (int)preg_replace('/^\d+\D*/','',@exec('stty size'))
 	or file_exists('/bin/tput')	and $var = (int)@exec('tput cols')
-//	or file_exists('/bin/busybox')	and @exec('busybox | grep ttysize') and $var = (int)preg_replace('/\D.*$/s','',@exec('busybox ttysize'))
   ) ? $var : 0;
   elseif((ifset($cfg['os'],'/^winnt(?!-wine)/i') or file_exists(getenv('windir')."/system32/mode.com")) and (@exec('mode con',$var) or true)	// Windows
 	and is_array($var) and preg_match_all('/(?:(zeilen|lines)|(spalten|columns)|(code\s?page)):\s*(\S+)/',strtolower(implode('',$var)),$val))
@@ -3878,8 +3890,6 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
      $char = "cp".(($var == 65001 and ifset(($cfg['php'][1]),'/Windows NT[\s\w_-]*(6\.[01])/i')) ? 850 : $var);
    }
  }
- if($cfg['wrap'] == 'auto')			// Auto fehlgeschlagen -> Wrap deaktiviert
-  $cfg['wrap'] = 0;
 
 # Char ermitteln und festlegen
  if(ifset($cfg['char'],'auto')) {
@@ -3887,15 +3897,15 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
    $cfg['char'] = $var[2];
   elseif(ifset($char))
    $cfg['char'] = $char;
-  elseif($var = ifset($_SERVER['LANG'],'/(UTF-?8)|((?:iso-)?8859-1)/i') and ($var[1] and !isset($cfg['utf8'])) or ifset($var[2]))	// Linux/Ubuntu
+  elseif($var = ifset($_SERVER['LANG'],'/(UTF-?8)|((?:iso-)?8859-1)/i') and ($var[1] and !isset($cfg['utf8'])) or ifset($var[2]))	// Linux
    $cfg['char'] = ($var[1]) ? 'utf-8' : 'iso-8859-1';
   elseif(!ifset($cfg['cron']) and getenv('HOME') and getenv('USER') and getenv('TERM') and getenv('SHELL')	// Unix/Linux/Mac
 	and file_exists('/usr/bin/locale') and preg_match('/(utf-?8)|(ansi|iso-?8859-?1|ascii)/i',@exec('locale charmap'),$var))
    $cfg['char'] = (ifset($var[1]) and !isset($cfg['utf8'])) ? 'utf8' : ((ifset($var[2])) ? strtolower(str_replace('-','_',$var[2])) : 'utf7');
   elseif(getenv('SystemDrive') and getenv('SystemRoot') and getenv('APPDATA'))		// Windows
-   $cfg['char'] = 'oem';
+   $cfg['char'] = '65000';
   else
-   $cfg['char'] = '7bit';
+   $cfg['char'] = '7bit';	// Fallback zu 7 Bit ASCII
  }
  $cfg['char'] = ($var = '(?:c(?:odepage|p))?'
 	and $val = ifset($cfg['char'],"/^(?:(?P<d>$var(437|85[08])|dos|oem)|(?P<a>$var(1252|851|28591)|iso.?8859.?1|ansi)|(?P<m>$var(?:1250|852|28952)|iso.?8859.?2)"
@@ -3919,7 +3929,7 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
     if(is_array($fbnet) and ifset($fbnet['ver']) and $fbnet['ver'] > $cfg['ver'][10])
      out(errmsg("1:Ein Update ist bereits verfügbar ($fbnet[name] $fbnet[ver]) - Bitte nutzen Sie die Update-Funktion!\n\nBeispiel:\n$self info update\n\n"));
     elseif(!mytouch(is_array($fbnet) ? $fbnet : 1))		// Touch-Datei aktualisieren
-     errmsg("32:Keine Schreibberechtigung!\nBitte ändern Sie das oder deaktivieren Sie die Auto-Update Funktion in der fb_config.php oder nutzen Sie die Option -nu!");
+     errmsg("32:Keine Schreibberechtigung!\nBitte ändern Sie das oder deaktivieren Sie die Auto-Update Funktion in der fb_config.json oder nutzen Sie die Option -nu!");
     elseif(is_bool($fbnet) or is_array($fbnet) and ifset($fbnet['chk'])) {
      dbug("Prüfe auf Updates...");
      foreach($cfg['uplink']['port'] as $var)
@@ -3935,7 +3945,7 @@ if(ifset($argc) and ifset($argv) and init($ver)) {	## CLI-Modus ##
        if($var[1] == 'Emergency_Update' or $var[1] == 'Emergency_Exit' and errmsg("254:$var[1]"))
         $cfg['args'] = array('mode' => 'info', 'func' => 'update');
       }
-      if(ifset($fbnet['X-Cookie']))
+      if($cfg['coki'] and ifset($fbnet['X-Cookie']))
        dbug($fbnet['X-Cookie']);
      }
      else
@@ -3969,7 +3979,7 @@ Dir <dir>|-|Verzeichnis auflisten
 Echo <str>|-|Parameter ausgeben
 ExTension|-|Verfügbarkeit der PHP-Erweiterungen anzeigen
 eXtrakt [file] <dir>|-|Dateien aus Archiv auflisten oder entpacken
-Globals|-|Alle PHP-Variabeln ausgeben
+Globals <file>|-|Alle PHP-Variabeln ausgeben oder als JSON-Datei speichern
 Hash <file\|str>|-|Hashes von einer Datei oder einem String erstellen
 JSON [file]|-|JSON-Datei geparst ausgeben
 OpenSsl|-|Verfügbarkeit der OpenSSL-Bibliotek ausgeben
@@ -4108,7 +4118,10 @@ Update:|-f||Fehler Ignorieren
       $_STREAM_TRANSPORTS = stream_get_transports();
      if(is_callable("stream_get_filters"))
       $_STREAM_FILTERS = stream_get_filters();
-     out($GLOBALS);
+     if($file = getArg('file'))
+      file_contents($file,array2json($GLOBALS));
+     else
+      out($GLOBALS);
     }
     elseif($arg['et']) {				// PHP-Extension
      cfgdecrypt();
@@ -4358,7 +4371,7 @@ Update:|-f||Fehler Ignorieren
        }
        else								// fb_tools.md5 nicht verfügbar
         out(errmsg("16:Update-Server sagt NEIN! - Keine gültigen Updates verfügbar"));
-       if(ifset($fbnet['X-Cookie']))					// Coolen Spruch ausgeben
+       if(ifset($cfg['coki'] and $fbnet['X-Cookie']))			// Coolen Spruch ausgeben
         out("\n".$fbnet['X-Cookie']);
       }
       else								// Kein Netzwerk/Internet verfügbar
@@ -4380,7 +4393,7 @@ Update:|-f||Fehler Ignorieren
 	.(ifset($dev) ? "\nLocation: ".(preg_match('/^https?:/i',$dev) ? $dev : realpath($dev))
 	.(isset($http_response_header) ? ((($val = preg_array('/^Last-Modified: (.*)$/i',$http_response_header,32)) ? " - Stand: ".$strftime(getArg('-ft',0,$cfg['fstr']),strtotime($val[1]))
 		.(($val = preg_array('/^X-Channel: (\w+)$/i',$http_response_header,32)) ? " - Release: ".strtr($val[1],array('beta' => 'Beta', 'dev' => 'Developer')) : "") : "")
-		.(($val = preg_array('/^X-Cookie: (.*)$/i',$http_response_header,32)) ? "\n\n$val[1]" : "")) : "") : ""));
+		.(($cfg['coki'] and $val = preg_array('/^X-Cookie: (.*)$/i',$http_response_header,32)) ? "\n\n$val[1]" : "")) : "") : ""));
    }
   }
   elseif($val['al']) {					// Anrufliste
@@ -4512,19 +4525,27 @@ $self $cfg[fbhp] boxinfo" : ""));
     out(errmsg(0,'request'));
   }
   elseif($val['gip']) {					// Get Extern IP
-   if(ifset($cfg['help']))
-    out("$self <$cfg[fbhp]> [mode:GetIP|gip] <filter> <file:Datei.json>".(ifset($cfg['help'],'/[ab]/i') ? "\n
+   if(ifset($cfg['help'])) {
+    out("$self <$cfg[fbhp]> [mode:GetIP|gip] <filter> <file:json|csv> <url>".(ifset($cfg['help'],'/[ab]/i') ? "\n
 Beispiele:
 $self $cfg[fbhp] mode:getip filter:ipv4
 $self $cfg[fbhp] gip
 $self $cfg[fbhp] getip
 $self $cfg[fbhp] gip dns
 $self $cfg[fbhp] getip file:ip_%F.json
-$self $cfg[fbhp] getip file:{$qt}ip_%Y-%-b.csv$qt -cs:$qt;$qt -ft:$qt%F %X$qt" : ""));
+$self $cfg[fbhp] getip file:{$qt}ip_%Y-%-b.csv$qt -cs:$qt;$qt -ft:$qt%F %X$qt
+$self $cfg[fbhp] getip file:ip_%F.json url:{$qt}http://example.org?data=<b64>ip=<ipaddr>&ip6=<ip6addr>&ip6lan=<ip6lanprefix></b64>$qt -f" : ""));
+    if(!$cfg['help'] or $cfg['help'] === true)
+     $cfg['help'] = -1;
+    $opts .= "GetIP:|-cs:|[Char]|CSV-Separator festlegen (;)
+|-ft:|[Strftime]|Eigenes Datumsformat ($cfg[fstr])
+|-f||Request-Url im jeden Fall aufrufen";
+   }
    elseif($array = getexternalip()) {
     if($array and $file = getArg('file')) {
      $sep = getArg('-cs','/^(\\\\t|.)$/0',' ');		// Eigenen Seperator
      $ftime = getArg('-ft');				// Benutzerdefiniertes Datum-Format
+     $msg = "1:IP-Adressen haben sich geändert";
      if(ifset($file,'/\.csv(\.gz)?$/i') or trim($sep) or $ftime) {	// File-Modus CSV
       $sep = strtr($sep,array('\t' => "\t"));
       if(!$ftime)
@@ -4536,26 +4557,45 @@ $self $cfg[fbhp] getip file:{$qt}ip_%Y-%-b.csv$qt -cs:$qt;$qt -ft:$qt%F %X$qt" :
 		.$sep.(ifset($array['DNSv6']) ? implode($sep,array_slice($array['DNSv6'],0,2)) : "-$sep-")
 		."\n";
       if(file_exists(@$strftime($file)) and $data = file_contents($file,-1024) and $csv == substr($data,-strlen($csv)))
-       $csv = false;					// Der letzte Eintrag ist noch aktuell
+       $csv = false;					// Der letzte Eintrag ist noch aktuell!
       if($csv) {
        file_contents($file,@$strftime($ftime).$csv,8);
-       errmsg("1:IP-Adressen haben sich geändert");
+       errmsg($msg);
       }
      }
-     else						// File-Modus JSON
-      file_contents($file,array2json($array));
+     else {						// File-Modus JSON
+      $data = array2json($array);
+      if(!file_exists($file) or $json = (md5_file($file) != md5($data))) {
+       file_contents($file,$data);
+       if($json)
+        errmsg($msg);
+      }
+     }
+     if(($lnk = getArg('url',array(),0) or $lnk = getArg(0,array())) and (getArg('-f') or ifset($csv) or ifset($json))) {	// Urls Aufrufen
+      $ip = array();
+      foreach(preg_array('/^ipv[46](-prefix)?$/i',$array,3) as $key => $var)
+       $ip[strtr($key,array('IPv4' => '<ipaddr>', 'IPv6' => '<ip6addr>', 'IPv6-Prefix' => '<ip6lanprefix>'))] = $var;
+      foreach($lnk as $url) {
+       if(preg_match('!<b64>(.*?)</b64>!',$url = strtr($url,$ip),$m,PREG_OFFSET_CAPTURE))
+        $url = substr_replace($url,urlencode(base64_encode($m[1][0])),$m[0][1],strlen($m[0][0]));
+       out("$url:\n".request($url)."\n");
+      }
+      $array = false;
+     }
     }
-    if($var = getArg('filter','/[-\w]+/0'))		// Filter für die Ausgabe
-     $array = preg_array("/$var/i",$array,3);
-    if(count($array) == 1)				// Ist nur EIN Wert im Array, dann nur diesen einen Wert ohne Key ausgeben
-     $array = array(reset($array));
-    else
-     foreach($array as $key => $var)			// Tabelle mit mehreren Werten erstellen
-      $array[$key] = "$key:|".(is_array($var) ? implode(", ",$var) : $var);
-    if($array)						// Tabelle ausgeben
-     out("{{{tt}".implode("\n",$array)."}}");
-    else
-     out(errmsg("8:Keine Daten erhalten"));
+    if($array and is_array($array)) {
+     if($var = getArg('filter','/[-\w]+/0'))		// Filter für die Ausgabe
+      $array = preg_array("/$var/i",$array,3);
+     if(count($array) == 1)				// Ist nur EIN Wert im Array, dann nur diesen einen Wert ohne Key ausgeben
+      $array = array(reset($array));
+     else
+      foreach($array as $key => $var)			// Tabelle mit mehreren Werten erstellen
+       $array[$key] = "$key:|".(is_array($var) ? implode(", ",$var) : $var);
+     if($array)						// Tabelle ausgeben
+      out("{{{tt}".implode("\n",$array)."}}");
+     else
+      out(errmsg("8:Keine Daten erhalten"));
+    }
    }
    elseif($var = errmsg(0,'getexternalip'))
     out($var);
@@ -5554,7 +5594,7 @@ $self $cfg[fbhp] wh ." : ""));
      else
       out("Keine neuen Updates verfügbar!");
     }
-    if(ifset($fbnet['X-Cookie']))				// Coolen Spruch ausgeben
+    if($cfg['coki'] and ifset($fbnet['X-Cookie']))				// Coolen Spruch ausgeben
      out("\n".$fbnet['X-Cookie']);
    }
    else
@@ -5692,6 +5732,7 @@ $self -h:alles": "") : "\n\nWeitere Hilfe bekommen Sie mit der -h Option oder me
 |-d||Debuginfos
 |-h:|<a\|b\|o\|k\|s>|Hilfe (Alles, Beispiele, Optionen, Kontext, Standard)
 |-cm||Cron-Modus (Keine unnötigen Programmstarts)
+|-nc||Keine Cookies anzeigen
 |-nu||Kein Update-Check (Nicht nach Hause Telefonieren!)
 Console:|-c:|[CodePage]|Kodierung der Umlaute ({$cfg['char'][0]})
 |-w:|[Breite]|Wortumbruch ($cfg[wrap])
