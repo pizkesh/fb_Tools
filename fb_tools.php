@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.43 (c) GPL 01.02.2025 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.44 (c) GPL 02.02.2025 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -815,7 +815,7 @@ function otpauth($key,$rep=1,$time=0,$digit=6,$sec=30) {// OTP-Token Generieren 
  dbug("OATH-TOTP-Secret: $key (".@$strftime($cfg['fstr'],$time).")",9,2);
  $otp = array();
  if(function_exists('hash_hmac') or cfgdecrypt(0,'hashtool')) {
-  $time = floor($time / $sec);					// Zeit auf $sec Sekunden runden
+  $time = floor($time / $sec);	// Zeit auf $sec Sekunden runden
   while($rep--) {
    $hash = hash_hmac('sha1',str_pad(pack('N*',$time),8,"\0",STR_PAD_LEFT),unBase(strtoupper($key),'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'),true); // Hash aus Zeit und Secret berechnen
    $hash = unpack('N',substr($hash,ord(substr($hash,-1)) & 15, 4));			// Hash auf 32 Bits reduzieren
@@ -1130,8 +1130,6 @@ function json2array($str,$o=array(),$s=array(),$c=0) {	// JSON-Parser mit UTF8-D
  if(is_array($str))	// Decode UTF8
   $o = (strlen($str[1]) or $str[2] or $str[3]) ? chr($str[2] ? strpos("btnvfr",$str[2]) + 8 : ($str[3] ? hexdec($str[3]) : octdec($str[1])))
 	: utf8(array($str[5] ? (hexdec($str[5]) & 1023) * 1024 + (hexdec($str[6]) & 1023) + 65536 : hexdec("$str[4]$str[7]")));
-# elseif(function_exists("json_decode") and !$o and $v = json_decode($str,true,$cfg['jsdp']))	// PHP-Funktion nutzen
-#  $o = $v;
  else {
   if($cfg['json'] > 0 and is_callable("json_decode") and !$o = json_decode($str) and $cfg['json'] == 2)
    return errmsg(json_last_error_msg(),__FUNCTION__);
@@ -1595,7 +1593,7 @@ function login($pass=0,$user=0,$uipw=0,$sid=0) {	// In der Fritz!Box einloggen
  elseif(is_bool($pass) and !$pass and !$sid) {		// Firmware-Version ermitteln
   if($cfg['fiwa'] == 100) {
    dbug("Ermittle Boxinfos");
-   if($data = request('GET','/jason_boxinfo.xml')) { // BoxInfos holen
+   if($data = request('GET','/jason_boxinfo.xml')) {	// BoxInfos holen
     dbug($data,4);
     $cfg['boxinfo'] = xml2array(preg_replace('/\b[jeq]:(?=\w)/','',$data));
     $cfg['boxinfo']['Time'] = strtotime($cfg['http']['Date']);
@@ -1913,7 +1911,7 @@ function boxinfo($data=false,$mode=false) {		// jason_boxinfo.xml / juis_boxinfo
       foreach($n[1] as $line)
        $json += json2array($line);
     dbug($json,6);
-    foreach($json as $key => $var)		// JSON-Liste filtern
+    foreach($json as $key => $var)			// JSON-Liste filtern
      if(ifset($key,'/txt$|title|url|^pages|^menu/i'))	// Texte, Titel und Url löschen
       unset($json[$key]);
      elseif(is_array($var) and $key != 'activeUsers') {	// Arrays in Liste umwandeln
@@ -1949,12 +1947,12 @@ function boxinfo($data=false,$mode=false) {		// jason_boxinfo.xml / juis_boxinfo
 	'wlan_has_wpa2_wpa3_mixed_support'	=> 'WLAN mit WPA2/WPA3',
 	'showfactorypasswordhint' => 'Hinweis zum Werkskennwort',
 	'hideforgotpasswordlink' => 'Verstecke Kennwort-Vergessen',
-#	'loginreason'		=> '',
-#	'gui_hide_teaser'	=> '',
-#	'gu_type'		=> '',
-#	'blockTime'		=> '',
-#	'lastPage'		=> '',
-#	'falseUsername'		=> '',
+/*	'loginreason'		=> '',
+	'gui_hide_teaser'	=> '',
+	'gu_type'		=> '',
+	'blockTime'		=> '',
+	'lastPage'		=> '',
+	'falseUsername'		=> '',*/
      );
      foreach($json as $key => $var)			// Flags dazu nehmen
       if(is_bool($var) and $var)
@@ -3612,9 +3610,9 @@ function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
   if(ifset($cfg['usrcfg']) and ifset($cfg['usrfmt']))	// Benutzer-Konfig laden
    foreach(glob_brace("{".implode(',',str_replace(',','\,',array('.',$cfg['home'],$cfg['dir'],$cfg['HOME'])))."}/{.,}$cfg[usrcfg].{".implode(',',$cfg['usrfmt'])."}") as $file) {
     $file = realpath($file);
-    dbug("Lade Benutzer-Konfig: $file");			// Debug-Meldung (dbug muss im Haupt-Quelltext aktiviert werden)
+    dbug("Lade Benutzer-Konfig: $file");		// Debug-Meldung (dbug muss im Haupt-Quelltext aktiviert werden)
     if(ifset($file,'/\.php$/i'))
-     include_once $file;					// Benutzer-Konfig ausführen
+     include_once $file;				// Benutzer-Konfig ausführen
     elseif(ifset($file,'/\.json$/i') and $array = json2array(file_contents($file)))
      foreach($array as $key => $var)
       if(is_array($var) and isset($cfg[$key]) and is_array($cfg[$key]))
@@ -3626,7 +3624,7 @@ function init($ver,$x=0,$y=0) {				// Fritz!Box Tools Initialisieren
      break;
    }
   foreach(array('preset','plugin') as $var)
-   if(!isset($cfg[$var]) or !is_array($cfg[$var]))			// Sicherstellen dass preset/plugin ein Array ist
+   if(!isset($cfg[$var]) or !is_array($cfg[$var]))	// Sicherstellen dass preset/plugin ein Array ist
     $cfg[$var] = array();
   $cfg['a1st'] = (date('nj') == 41 and $x = $cfg['zlib']['inflate'](base64_decode(	/* Test-Funktion */"
 	XZBBT8JAEIXv/IrxtpsICdFTNTRFIwejaZDogXBYu9N2adnW2SkiIf3ZnnpwC3LQ45s3+d68GczRIcfKuc+K9GF4eEHeM9iGQCsHkd1gqbFAa73PoJoU3pAK
@@ -4320,8 +4318,8 @@ Update:|-f||Fehler Ignorieren
      if(!getArg('-f') and $fbnet = mytouch(0) and is_array($fbnet) and ifset($fbnet['ver']) and $fbnet['ver'] <= $cfg['ver'][10]
 	and ifset($fbnet['time']) and time()-$fbnet['time'] < $cfg['uptp'])
       out(errmsg("1:Ein Update ist jetzt nicht erforderlich!"));
-     else {								// Updateliste laden
-      if($cfg['sock'] == 'auto' and !$cfg['ssl'])			// SSL Laden
+     else {							// Updateliste laden
+      if($cfg['sock'] == 'auto' and !$cfg['ssl'])		// SSL Laden
        $cfg['ssl'] = cfgdecrypt(0,'openssl');
       foreach($cfg['uplink']['port'] as $port)
        if($fbnet = request('GET-array',$cfg['uplink']['path'].$cfg['uplink']['fbts'].".md5",0,0,$cfg['uplink']['host'],$port)) {
@@ -4329,7 +4327,7 @@ Update:|-f||Fehler Ignorieren
          $fbnet = request("$var[1][array]$var[2]");
         break;
        }
-      if($fbnet and $rd = getArg('-rd','is_dir'))			// RAW-Daten Speichern?
+      if($fbnet and $rd = getArg('-rd','is_dir'))		// RAW-Daten Speichern?
        file_contents(realpath($rd)."/".$cfg['uplink']['fbts'].".md5",$fbnet[1]);
       if($fbnet and ifset($fbnet['Content-MD5'],"/^(".preg_quote(base64_encode($var = hash('md5',$fbnet[1],true)),'/')."|".bin2hex($var).")$/") or getArg('-f')) {// Update-Check
        if($fbnet and preg_match("/((\d\d)\.(\d\d)\.(\d{4}))\s([\d:]+)\s*\((\w+)\s([\d.]+)\)(?:.*?(\w+)\s\*[\w-]+\.$cfg[ext](?=\s))?/s",$fbnet[1],$up)) {// Liste auswerten
@@ -4342,7 +4340,7 @@ Update:|-f||Fehler Ignorieren
 		.(ifset($fbnet['X-Usrid']) ? "?".preg_replace('/^0+/','',bin2hex(base64_decode($fbnet['X-Usrid']))) : ""),0,0,$cfg['uplink']['host'],$port)) {
            if($rd)
             file_contents(realpath($rd)."/".$cfg['uplink']['fbts'].".$cfg[ext].gz",$up[9]);
-           $rename = preg_replace('/(?=(\.\w+)?$)/',"_{$cfg['ver'][2]}.bak",$script,1);	// Neuer Name für alte Version
+           $rename = preg_replace('/(?=(\.\w+)?$)/',"_{$cfg['ver'][2]}.bak",$script,1);							// Neuer Name für alte Version
            if($var = $cfg['zlib']['decode']($up[9]) and (getArg('-f') or hash('md5',$var) == $up[8]) and @rename($script,$rename)) {	// Update ab PHP5
             file_contents($script,$var);
             @chmod($script,intval(fileperms($rename),8));
@@ -4362,12 +4360,12 @@ Update:|-f||Fehler Ignorieren
         }
         mytouch(array('time' => time(), 'uptime' => strtotime("$up[4]-$up[3]-$up[2] $up[5]"), 'name' => $up[6], 'ver' => floatval($up[7])));	// Aktuelles Datum setzen
        }
-       else								// fb_tools.md5 nicht verfügbar
-        out(errmsg("16:Update-Server sagt NEIN! - Keine gültigen Updates verfügbar"));
-       if(ifset($cfg['coki'] and $fbnet['X-Cookie']))			// Coolen Spruch ausgeben
+       else							// fb_tools.md5 nicht verfügbar
+        out(errmsg("16:Update-Server sagt NEIN! - Kein gültiges Update verfügbar"));
+       if($cfg['coki'] and $fbnet['X-Cookie'])			// Coolen Spruch ausgeben
         out("\n".$fbnet['X-Cookie']);
       }
-      else								// Kein Netzwerk/Internet verfügbar
+      else							// Kein Netzwerk/Internet verfügbar
        out(errmsg("16:Computer sagt NEIN! - Entweder ist MEngelke offline oder es ist kein Netzwerk/Internet verfügbar"));
      }
     }
@@ -5587,7 +5585,7 @@ $self $cfg[fbhp] wh ." : ""));
      else
       out("Keine neuen Updates verfügbar!");
     }
-    if($cfg['coki'] and ifset($fbnet['X-Cookie']))				// Coolen Spruch ausgeben
+    if($cfg['coki'] and ifset($fbnet['X-Cookie']))		// Coolen Spruch ausgeben
      out("\n".$fbnet['X-Cookie']);
    }
    else
