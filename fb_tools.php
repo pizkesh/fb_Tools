@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.44 (c) GPL 02.02.2025 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.45 (c) GPL 04.03.2025 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -687,6 +687,13 @@ function errmsg($msg=0,$name='main',$opt=false) {	// Fehlermeldung(en) Sichern
  if(!ifset($cfg['errmute']))	// Fehleraufzeichnung pausieren?
   if($msg) {			// Fehlermeldung speichern
    dbug("Fehler: $msg",9);
+   if($opt and is_array($opt) and count($opt) == 1) {	// Sonderfunktion Zeile Berechnen
+    $poi = key($opt);
+    $str = $opt[$poi];
+    $line = substr_count($str,"\n",0,$poi)+1;
+    $col = $poi-strrpos(substr($str,0,$poi),"\n");
+    $msg = trim($msg)." (Ab Zeichen: $poi".(($poi != $col) ? " oder Zeile: $line / Spalte: $col" : "").")";
+   }
    $cfg['error'][$name][] = trim($msg);
   }
   else {			// Letzte Fehlermeldung abrufen
@@ -1125,62 +1132,184 @@ function array2json($array,$opt=0,$c=0) {		// Macht aus einem Array eine JSON-Te
  }
  return isset($str) ? $str : false;
 }
-function json2array($str,$o=array(),$s=array(),$c=0) {	// JSON-Parser mit UTF8-Decoder
+function json2array($str,$obj=array()) {		// JSON-Parser mit UTF8-Decoder
  global $cfg;
- if(is_array($str))	// Decode UTF8
-  $o = (strlen($str[1]) or $str[2] or $str[3]) ? chr($str[2] ? strpos("btnvfr",$str[2]) + 8 : ($str[3] ? hexdec($str[3]) : octdec($str[1])))
-	: utf8(array($str[5] ? (hexdec($str[5]) & 1023) * 1024 + (hexdec($str[6]) & 1023) + 65536 : hexdec("$str[4]$str[7]")));
- else {
-  if($cfg['json'] > 0 and is_callable("json_decode") and !$o = json_decode($str) and $cfg['json'] == 2)
-   return errmsg(json_last_error_msg(),__FUNCTION__);
-  if(!$o and $str and $prcb = '/\\\\(?:([0-3]?[0-7]{1,2})|([btnvfr])|x([\da-f]{2})|u\{([\da-f]+)\}|(?:u(d[89ab][\da-f]{2})\\\\u(d[cdef][\da-f]{2})|u([\da-f]{4})))(\b|\B)/ix')
-   while(preg_match('/^\s*(?:(?:(?:(["\'])((?(?<=")(?:[^\\\\"\n]|\\\\"?)*|(?:[^\\\\\'\n]|\\\\\'?)*))(?<!\\\\)\1|(?!\d)(\w+)|(\d+))\s*:\s*)?(?:([\{\[])|(true|false|null)|([+-]?\d+(?:e[+-]?\d{1,2})?(\.\d+(?:e[+-]?\d{1,2})?)?)|(["\'])((?(?<=")(?:[^\\\\"\n]|\\\\"?)*|(?:[^\\\\\'\n]|\\\\\'?)*))(?<!\\\\)\9|(\/(?!\/).+?(?<!\\\\)\/[gim]*))|([\]\}])|(?!$)\s*(?:\/\/.*|\#.*|(?s:\/\*.*?\*\/))?)\s*(,?)/ix',substr($str,$c),$m) and $m[0]) {
-    $c += strlen($m[0]);
-    $n = array(($m[2] != "") ? preg_replace_callback($prcb,__FUNCTION__,str_replace(array("\\$m[1]","\/"),array($m[1],"/"),$m[2])) : ($m[3] ? $m[3] : false));
-    if($m[5]) {
-     if(count($s) > $cfg['jsdp'])
-      return false;
-     $s[] = $k = array($o,$s ? $n[0]: null,$m[5]);
-     $o = array();
-     $n = false;
-    }
-    elseif($m[12]) {
-     if(!($k = is_array($s) ? end($s) : false) or $k[2] != '[' and $m[12] == ']' or $k[2] != '{' and $m[12] == '}')
-      return false;
-     if($k[1])
-      $k[0][$k[1]] = $o;
-     elseif(is_null($k[1]))
-      $k[0] += $o;
-     else
-      $k[0][] = $o;
-     $o = $k[0];
-     array_pop($s);
-     $n = false;
-    }
-    elseif($x = strtolower($m[6]))
-     $n[] = ($x == 'null') ? null : $x == 'true';
-    elseif($m[7] != '')
-     $n[] = $m[8] ? floatval($m[7].$m[8]) : intval($m[7]);
-    elseif($m[9])
-     $n[] = preg_replace_callback($prcb,__FUNCTION__,str_replace(array("\\$m[9]","\/"),array($m[9],'/'),$m[10]));
-    elseif($m[11])
-     $n[] = $m[11];
-    else
-     $n = false;
-    if($n) {
-     if($n[0] !== false)
-      $o[$n[0]] = $n[1];
-     elseif($k[2] == '[')
-      if($m[4] != '')
-       $o[intval($m[4])] = $n[1];
+ if($cfg['json'] > 0 and is_callable("json_decode") and !$o = json_decode($str) and $cfg['json'] == 2)
+  return errmsg(json_last_error_msg(),__FUNCTION__);
+ $char = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_";	// Zeichentabelle
+ $name = $val = null;								// Name und Value
+ $mode = $typ = $sp = 0;							// Mode und Type des Values, sowie Pointer
+ $stack = array();								// Stack initialiseren
+ while($sp < strlen($str)) {
+  if(strpos("\0 \t\r\n",$str[$sp]))						// Whitespace
+   $sp += strspn($str," \t\r\n",$sp);						// Zusammenhängenen Whitespace überspringen
+  elseif($str[$sp] == '#' or substr($str,$sp,2) == '//')			// Einzeiliger Kommentar
+   if(($rs = strpos(substr($str,$sp),"\n")) !== false)
+    $sp += $rs + strspn($str," \t\r\n",$sp + $rs);
+   else
+    $sp = strlen($str);
+  elseif(substr($str,$sp,2) == '/*')						// Mehrzeiliger Kommentar
+   if(($rs = strpos(substr($str,$sp),"*/")) !== false)
+    $sp += $rs + 2;
+   else
+    return errmsg("Kommentar wurde nicht geschlossen",__FUNCTION__,array($sp => $str));
+  elseif($mode == 2 and is_null($name) and strspn($str[$sp],substr($char,10)) and $rs = strspn($str,$char,$sp)) {	// Key-String
+   $val = substr($str,$sp,$rs);
+   $typ = 1;
+   $sp += $rs;
+  }
+  elseif(strspn($str,'"\'',$sp)) {						// "String"
+   $rs = $sp + 1;
+   while($rs = strpos($str,$str[$sp],$rs) and $str[$rs-1] == '\\')
+    $rs++;
+   if($rs) {
+    $val = substr($str,$sp+1,$rs-$sp-1);				// RAW-String
+    if($str[$sp] == "'")						// 'escape'
+     $val = str_replace("\'","'",$val);
+    else {
+     if(strcspn($val,"\r\n") != strlen($val))
+      return errmsg("Unerlaubter Zeilenumbruch",__FUNCTION__,array($sp => $str));
+     $rx = 0;
+     $rz = false;
+     while(($rx = strpos($val,"\\",$rx)) !== false) {
+      if($ry = strpos("\0/\\\"btnvfr",$val[$rx+1])) {			// Statische Ersetzung
+       $rz = substr("\0/\\\"\x08\t\n\v\f\r",$ry,1);
+       $ry = 2;
+      }
+      elseif($ry = min(strspn($val,substr($char,0,8),$rx+1),3))		// Octal-Escape
+       $rz = chr(octdec(substr($val,$rx+1,$ry++)));
+      elseif($val[$rx+1] == 'x' and min(strspn($val,substr($char,0,16)."abcdef",$rx+2),2) == 2) {
+       $rz = chr(hexdec(substr($val,$rx+2,2)));				// Hex-Escape
+       $ry = 4;
+      }
+      elseif($val[$rx+1] == 'u') {					// UTF-8 Escape
+       if($val[$rx+2] == '{' and $ry = strspn($val,substr($char,0,16)."abcdef",$rx+3) and $val[$rx+3+$ry] == '}') {
+        $rz = utf8(array(hexdec(substr($val,$rx+3,$ry))));		// Variable
+        $ry += 4;
+       }
+       elseif(strspn($val[$rx+2],"dD") and strspn($val[$rx+3],"89ABba") and min(strspn($val,substr($char,0,16)."abcdef",$rx+4),2) == 2
+	and substr($val,$rx+6,2) == '\\u' and strspn($val[$rx+8],"dD") and strspn($val[$rx+9],"CDEFcdef") and min(strspn($val,substr($char,0,16)."abcdef",$rx+10),2) == 2) {
+        $rz = utf8(array((hexdec(substr($val,$rx+2,4)) & 1023) * 1024 + (hexdec(substr($val,$rx+8,4)) & 1023) + 65536));
+        $ry = 12;							// High & Low
+       }
+       elseif(min(strspn($val,substr($char,0,16)."abcdef",$rx+2),4) == 4) {// Fixed
+        $rz = utf8(array(hexdec(substr($val,$rx+2,4))));
+        $ry = 6;
+       }
+      }
+      if($rz !== false) {						// Replace
+       $val = substr_replace($val,$rz,$rx,$ry);
+       $rx += strlen($rz);
+       $rz = false;
+      }
       else
-       $o[] = $n[1];
+       $rx++;								// Fail
+     }
     }
-    elseif(isset($k) and $k and $k[2] == '[' and $m[0] == $m[13])
-     $o[] = null;
+    $typ = 1;
+    $sp = $rs + 1;
    }
+   else
+    return errmsg("Anführungszeichen nicht abgeschlossen",__FUNCTION__,array($sp => $str));
+  }
+  elseif(!$typ and $str[$sp] == '/' ) {						// /Reg/ex
+   $rs = $sp + 1;
+   while($rs = strpos($str,'/',$rs) and $str[$rs-1] == '\\')
+    $rs++;
+   if($rs += strspn($str,substr($char,10,52),++$rs)) {
+    if(strpos($val = substr($str,$sp,$rs-$sp),"\n") !== false)
+     return errmsg("RegEx enthält unerlaubten Zeichenumbruch",__FUNCTION__,array($sp => $str));
+    $typ = 1;
+    $sp = $rs;
+   }
+   else
+    return errmsg("RegEx nicht abgeschlossen",__FUNCTION__,array($sp => $str));
+  }
+  elseif($rs = strspn($str,substr($char,0,10)."+-.eE",$sp)) {			// Number
+   $rx = 0;
+   if($str[$sp] == '-')								// Negativ-Zeichen
+    $rx++;
+   if($str[$sp+$rx] == '0')							// Null (Zahl)
+    $rx++;
+   elseif(strspn($str,substr($char,1,9),$sp+$rx) and $ry = strspn($str,substr($char,0,10),$sp+$rx))	// Int
+    $rx += $ry;
+   if($str[$sp+$rx] == '.' and $ry = strspn($str,substr($char,0,10),$sp+$rx+1))	// Float
+    $rx += $ry + 1;
+   if(!strcasecmp($str[$sp+$rx],'e') and $rx += strspn($str,"+-",$sp+$rx+1) ? 2 : 1 and $ry = strspn($str,substr($char,0,10),$sp+$rx))	// Ext
+    $rx += $ry;
+   if($rs == $rx) {								// Alles korrekt gefunden
+    $val = substr($str,$sp,$rs) + 0;						// Nummer Finalisieren
+    $typ = 1;
+    $sp += $rs;
+   }
+   else
+    return errmsg("Keine gültige Zahl",__FUNCTION__,array($sp => $str));
+  }
+  elseif(!$typ and $rx = strspn($str,"FNTtnf",$sp)				// Bool/Null
+	and (!strcasecmp($rs = substr($str,$sp,5),'false') or !strcasecmp($rs = substr($rs,0,4),$rx = 'true') or !strcasecmp($rs,$rx = 'null'))) {
+   $val = ($rx == 'null') ? null : ($rx == 'true');
+   $typ = 1;
+   $sp += strlen($rs);
+  }
+  elseif($typ and is_null($name) and $str[$sp] == ':') {			// name:
+   if($mode == 2 and is_string($val) or $mode == 1 and is_int($val)) {
+    $name = $val;
+    $val = null;
+    $typ = 0;
+    $sp++;
+   }
+   else
+    return errmsg("Keyname ist kein String oder Zahl (Array)",__FUNCTION__,array($sp => $str));
+  }
+  elseif($str[$sp] == ',')							// value,
+   if($typ or $mode == 1) {							// Im Array oder Object
+    if(!is_null($name))
+     $obj[$name] = $val;
+    elseif($mode == 1)
+     $obj[] = $val;
+    else
+     return errmsg("Inhalt lässt sich nicht anbinden",__FUNCTION__,array($sp => $str));
+    $name = $val = null;
+    $typ = 0;
+    $sp++;
+   }
+   else
+    return errmsg("Keinen Wert definiert",__FUNCTION__,array($sp => $str));
+  elseif($rs = strpos("\0\0[]{}",$str[$sp])) {					// Objekte / Arrays
+   if(!($rs&1)) {								// open Object
+    if(count($stack) > $cfg['jsdp'])						// Maximale tiefe erreicht?
+     return errmsg("Stapelüberlauf",__FUNCTION__,array($sp => $str));		// ABBRUCH!
+    $stack[] = array($obj,$name,$mode << 2 | $rs >> 2 | 2);			// Werte auf Stack sichern
+    $obj = array();								// Neues Object
+    $name = $val = null;							// Name/Value löschen
+    $mode = ($rs >> 2) +1;
+    $typ = 0;
+   }
+   else {									// close Object
+    if(!$stack or !$end = array_pop($stack))					// Letzter Eintrag vom Stack
+     return errmsg("Verschachtelung ist fehlerhaft",__FUNCTION__,array($sp => $str));
+    if($end[2] & 3 == 2 and $rs != 3 or $end[2] & 3 == 3 and $rs != 5)		// Objekt korrekt geschlossen
+     return errmsg("Object/Array wurde falsch geschlossen",__FUNCTION__,array($sp => $str));
+    if($typ)									// Letzter Wert wurde nicht mit einem "," abgeschlossen
+     if(!is_null($name))
+      $obj[$name] = $val;
+     elseif($mode == 1)
+      $obj[] = $val;
+     else
+       return errmsg("Inhalt lässt sich nicht an das Ende des Objekts anbinden",__FUNCTION__,array($sp => $str));
+     $val = $obj;
+     $obj = $end[0];								// Object aus dem Stack setzen
+     $name = $end[1];
+     $typ = $end[2] & 3;
+     if(!$mode = $end[2] >> 2)
+      return $obj += $val;							// Den Rest ignorieren
+   }
+   $sp++;									// Stringzeiger erhöhen
+  }
+  else
+   return errmsg("Unbekanntes oder nicht erlaubtes Zeichen",__FUNCTION__,array($sp => $str));
  }
- return $o;
+ return $obj ? $obj : $val;
 }
 function textTable($table,$cols=0,$col="|",$row="\n",$tab=" ",$sp=" ") { // Text als Text-Tabelle konvertieren
  if($cols == -1)		// Creole-Aufruf
@@ -1752,7 +1881,7 @@ function supportcode($str = false) {			// Supportcode aufschlüsseln
  if(!$str)
   $str = request('GET','/cgi-bin/system_status');
  if($str and preg_match('/^\s*(?:(?:<[^>]+>\s*)*|System Status[^-]*-*[\s\r\n]*)?([^<>\r\n]+)/',$str,$m)
-	and preg_match('/^([^-]+(?:-C)?)-(-(?=-)|[AB]|Ohne[^-]*|[CK]ab[le]{2})-(.*)$/',$m[1],$m[]) and count($m[] = preg_split('/(?<!-)-|-(?=\w)/',$m[2][3])) > 3) {
+	and preg_match('/^([^-]+(?:-C)?)-(-(?=-)|(?:[AB]|Ohne)[^-]*|[CK]ab[le]{2})-(.*)$/',$m[1],$m[]) and count($m[] = preg_split('/(?<!-)-|-(?=\w)/',$m[2][3])) > 3) {
   $m = array_merge(array($m),array_slice($m[2],1,2),$m[3]);	// Alles zusammenführen
   dbug($m,4);
   $out = "Modell|$m[1]";				// Modell
@@ -2732,7 +2861,7 @@ function showaccessdata($data) {			// Die Kronjuwelen aus Konfig-Daten heraussuc
    'Telekom-Mediencenter'	=> array(&$konfig['t_media'],'=refreshtoken,accesstoken'),
    'Google-Play-Music'		=> array(&$konfig['gpm'],'=emailaddress,password,partition,servername'),
    'Onlinespeicher'		=> array(&$konfig['webdavclient'],'=host_url,username,password'),
-   'WLAN'			=> array(&$konfig['wlancfg'],'/^(((guest|sta)_)?(ssid(_(scnd|thrd))?|pskvalue)|(sta_)?key_value\d|wps_pin|wds_(key|ssid))$/i'),
+   'WLAN'			=> array(&$konfig['wlancfg'],'/^(((guest|sta)_)?(ssid(_(scnd|thrd|frth))?|pskvalue)|(sta_)?key_value\d|wps_pin|wds_(key|ssid))$/i'),
    'Push-Dienst'		=> array(&$konfig['emailnotify'],'=From,To,SMTPServer,accountname,passwd','+To,arg0'),
    'DECT-eMail'			=> array(&$konfig['configd'],'!<\?xml.*?<list>.*?<email>.*?<pool>(.*?)</pool>!s','!((name)|user_name|(?:smtp_)?server|user|pass|uipin|port)="([^"]+)"!s'),
    'FRITZ!Box-Benutzer'		=> array(&$konfig['boxusers']['users'],'-name,email,passwd,password,googleauth_sharedsecret,googleauth_devicename'),
@@ -4020,7 +4149,7 @@ Update:|-f||Fehler Ignorieren
     elseif($arg['c'] and $file = getArg('file','file_exists'))	// Cat
      out(preg_replace('/^\xef\xbb\xbf/','',file_contents($file)));
     elseif($arg['js'] and $file = getArg('file','file_exists'))	// JSON
-     out(json2array(file_contents($file)));
+     out(($data = json2array(file_contents($file))) ? $data : errmsg(0,'json2array'));
     elseif($arg['os'])					// OpenSSL
      out(($var = cfgdecrypt(0,'openssl')) ? $var : errmsg("8:Nicht vorhanden - Kein SSL/HTTPS möglich!"));
     elseif($arg['aes'])					// AES
