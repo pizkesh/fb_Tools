@@ -12,7 +12,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.46 (c) GPL 01.04.2025 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.47 (c) GPL 17.06.2025 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -2135,8 +2135,10 @@ function boxinfo($data=false,$mode=false) {		// jason_boxinfo.xml / juis_boxinfo
 	wlan_has_wpa_tkip_support:	"WLAN mit WPA/TKIP",
 	wlan_has_wpa_wpa2_mixed_support:"WLAN mit WPA/WPA2",
 	wlan_has_wpa2_wpa3_mixed_support:"WLAN mit WPA2/WPA3",
-/*	loginreason:	"",
-	gui_hide_teaser:"",
+/*	gui_hide_teaser:"",
+	medium_wlan:	"",
+	myfritz_usp:	"",
+	loginreason:	"",
 	gu_type:	"",
 	blockTime:	"",
 	lastPage:	"",
@@ -3503,15 +3505,16 @@ Der Heizkörperregler passt sich nun an den Hub des Heizungsventils an")) ? (ifse
       }
       elseif(ifset($ain['simpleonoff']) and ifset($cmd,'/on|off/'))// Universal an / aus
        $out = request('GET',$link,$parm."setsimpleonoff&onoff=".$d0[$cmd]."&ain=$aid");
-      elseif(ifset($ain['functionbitname'][9]) or ifset($ain['functionbitname'][15])) {		// Schaltsteckdosen
-       if(ifset($cmd,'/test/')) {				// test
+      elseif((ifset($ain['functionbitname'][9]) or ifset($ain['functionbitname'][15]))		// Schaltsteckdosen
+	and (ifset($cmd,'/test/') and $a = 1 or ifset($ain['switch']['lock']) and $a = 2 or ifset($cmd,'/on|off|trip/') and $a = 3)) {
+       if(!--$a) {				// test
         $out = "$ain[name] ist A".(($ain['switch']['state']) ? "N" : "US")." geschaltet!";
         if($ain['switch']['state'])
          errmsg("1:$out",$fn);
        }
-       elseif(ifset($ain['switch']['lock']))
+       elseif(!--$a)
         $out = errmsg("8:Aktor ist für die Fernwartung gesperrt!",$fn);
-       elseif(ifset($cmd,'/on|off|trip/'))			// on / off / trip
+       elseif(!--$a)						// on / off / trip
         $out = request('GET',$link,$parm.$do[$cmd]."&ain=$aid");
       }
       elseif(ifset($ain['functionbitname'][6])) {		// Heizkörperregler
@@ -3773,7 +3776,10 @@ function init($ver,$x=0,$y=0,$rc=false) {		// Fritz!Box Tools Initialisieren (1:
     if(ifset($m['cf'],'/\.php$/i'))
      include_once $m['cf'];	// PHP ausführen
     elseif(ifset($m['cf'],'/\.json$/i'))
-     $cfg = init(6,$cfg,json2array(file_contents($m['cf'])));
+     if($var = json2array(file_contents($m['cf'])))
+      $cfg = init(6,$cfg,$var);
+     else
+      errmsg("16:".errmsg(0,'json2array'),'init');
     $m['fb'] = preg_replace('/:.*$/','',$m['fb']);// Die Konfig-Datei abschneiden
    }
    $cfg['host'] = $m['fb'];	// fb:Host
@@ -3823,7 +3829,10 @@ function init($ver,$x=0,$y=0,$rc=false) {		// Fritz!Box Tools Initialisieren (1:
       if(ifset($file,'/\.php$/i'))
        include_once $file;							// Benutzer-Konfig ausführen
       elseif(ifset($file,'/\.json$/i'))
-       $cfg = init(6,$cfg,json2array(file_contents($file)));
+       if($var = json2array(file_contents($file)))
+        $cfg = init(6,$cfg,$var);
+       else
+        errmsg("16:".errmsg(0,'json2array'),'init');
       $cfg['loadcfg'] = ifset($cfg['loadcfg']) ? "$cfg[loadcfg]|$file" : $file;
       if(!$cfg['cfgall'] or is_int($cfg['cfgall']) and !--$cfg['cfgall'])
        break;
@@ -4025,9 +4034,11 @@ if(isset($argc) and isset($argv) and init($ver)) {	## CLI-Modus ##
    $bug and dbug("Lade Benutzer-Konfig: $var");
    if(ifset($var,'/\.php$/i') and file_exists($var))
     include_once $var;						// PHP ausführen
-   elseif(ifset($var,'/\.json$/i') and file_exists($var) and $array = json2array(file_contents($var))
-	or ifset($var,'/^\s*(\{.*\}|\[.*\])\s*$/') and $array = json2array($var))
-    $cfg = init(6,$cfg,$array);
+   elseif($m = ifset($var,'(/^(?:(.*\.json)|\s*(\{.*\})\s*)($)/i'))
+    if($m[1] and file_exists($var) and $array = json2array(file_contents($var)) or $m[2] and $array = json2array($var))
+     $cfg = init(6,$cfg,$array);
+    else
+     out(errmsg(0,'json2array'));
    $cfg['loadcfg'] = ifset($cfg['loadcfg']) ? "$cfg[loadcfg]|$var" : $var;
   }
   elseif($key == 'ua' and $v = ifset($var,'/^[[:print:]]+$/')) {// UserAgent setzen
@@ -4247,7 +4258,7 @@ Update:|-f||Fehler Ignorieren
     elseif($arg['c'] and $file = getArg('file','file_exists'))	// Cat
      out(preg_replace('/^\xef\xbb\xbf/','',file_contents($file)));
     elseif($arg['js'] and ($file = getArg('file','file_exists') and $data = file_contents($file)
-	or $data = getArg('str','/^\s*(\{.*\}|\[.*\])\s*$/0')))	// JSON
+	or $data = getArg('str','/^\s*(\{.*\}|\[.*\]|".*"|\'.*\'|true|false|null)\s*$/0')))	// JSON
      out(($data = json2array($data,intval(getArg('opt','/^[0-2]$/0',2)))) ? $data : errmsg(0,'json2array'));
     elseif($arg['os'])					// OpenSSL
      out(($var = init(5,'openssl')) ? $var : errmsg("8:Nicht vorhanden - Kein SSL/HTTPS möglich!"));
@@ -4260,7 +4271,7 @@ Update:|-f||Fehler Ignorieren
     elseif($arg['ts'])					// Test{}
      out(($str = getArg('str')) ? ifset($str,is_callable($var = getArg('test')) ? "" : $var) : ";-)");
     elseif($arg['t'])					// Time
-     out("".$strftime(getArg('-ft',"","%!r"),$time = ($var = getArg('time') and $var = strtotime($var)) ? $var : microtime(true)));
+     out("".$strftime(getArg('-ft',"","%-a, %d %h %Y %X %z"),$time = ($var = getArg('time') and $var = strtotime($var)) ? $var : microtime(true)));
     elseif($arg['a']) {					// Args
      $array = array('system (argv)' => $argv, 'arguments (arg)' => $cfg['arg'], 'available keys (argc)' => $cfg['argc'], 'labeled (args)' => $cfg['args'], 'options (opts)' => $cfg['opts']);
      if($cfg['dbug'])
