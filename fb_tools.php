@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.48 (c) GPL 10.10.2026 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.49 (c) GPL 23.11.2026 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -2450,7 +2450,6 @@ function dial($dial,$fon=false,$sid=0,$tfa=0) {		// Wahlhilfe
   while(preg_match('/[a-z]/i',$dial,$x,PREG_OFFSET_CAPTURE))
    $dial = substr_replace($dial,min(floor((ord($x[0][0])-32&31)/3.2),7)+2,$x[0][1],1);
  $dial = preg_replace('/[^\d*#]+/','',$dial);
- $rdial = urlencode($dial);
  $fon = ($var = ifset($fon,'/^((?P<i>[1-4]|5[0-8]|6[0-5])|(?P<s>fon[1-4]?|isdn[0-8]?|dect[0-6]?))($)/i'))
 	? ($var['i'] ? intval($var['i']) : (($var = ifset($var['s'],'/(\D+)(\d?)/')) ? (ifset($var[1],'/fon/i') ? ($var[2] ? intval($var[2]) : 1)
 	: (ifset($var[0],'/isdn|dect0?$/i') ? 50 : 59) + intval($var[2])) : 0)) : false;
@@ -2461,26 +2460,28 @@ function dial($dial,$fon=false,$sid=0,$tfa=0) {		// Wahlhilfe
 	'port' => $fon,
 	'btn_apply' => '',
 	'sid' => $sid);
-   if($tfa or $cfg['fiwa'] < 680)
+   if($tfa or $cfg['fiwa'] < 680 or $cfg['fiwa'] > 800)
     $data['clicktodial'] = 'on';
-   request('POST',"/fon_num/dial_fonbook.lua",http_build_query($data));
+   $var = request('POST',"/fon_num/dial_fonbook.lua",http_build_query($data));
+   $bug and dbug($var,9);
   }
   $bug and dbug("Dial: ".($dial ? "Wähle $dial" : "Auflegen"));
   $data = array('sid' => $sid);
   if($dial)
-   $data['dial'] = $rdial;
+   $data['dial'] = $dial;
   else
    $data += array(
 	'hangup' => '',
 	'orig_port' => $fon);
   if($cfg['fiwa'] >= 739)
    $data['useajax'] = 1;
-  request((($cfg['fiwa'] >= 708) ? 'POST' : 'GET'),"/fon_num/fonbook_list.lua",http_build_query($data));
+  $var = request((($cfg['fiwa'] >= 708) ? 'POST' : 'GET'),"/fon_num/fonbook_list.lua",http_build_query($data));
+  $bug and dbug($var,9);
  }
  else {	// Classic
   $data = array('telcfg:settings/UseClickToDial' => 1, 'sid' => $sid);
   if($dial)
-   $data['telcfg:command/Dial'] = $rdial;
+   $data['telcfg:command/Dial'] = $dial;
   else
    $data['telcfg:command/Hangup'] = '';
   if($fon)
@@ -2637,8 +2638,8 @@ function cfgimport($file,$pass='',$mode=false,$sid=0) {	// Konfiguration importi
 	'xhr' => 1,
 	'recovery' => '',
 	'sid' => $sid,
-	'ImportExportPassword' => urlencode($pass),
-	'uiPass' => urlencode($pass),
+	'ImportExportPassword' => $pass,
+	'uiPass' => $pass,
 	'cfgtakeover' => 'all',
 	'restore' => '',
 	'lang' => 'de',
@@ -5560,7 +5561,12 @@ $self $cfg[fbhp] rc" : ""));
      }
      elseif($cfg['fiwa'] >= 730) {
       $bug and dbug("Methode für Fritz!OS 7.30+");
-      $data = request('POST',"/data.lua",http_build_query(array('sid' => $sid, 'page' => 'netMoni', 'xhrId' => 'reconnect', 'disconnect' => true, 'xhr' => 1)));
+      $data = request('POST',"/data.lua",http_build_query(array(
+	'sid' => $sid,
+	'page' => 'netMoni',
+	'xhrId' => 'reconnect',
+	'disconnect' => true,
+	'xhr' => 1)));
       if($var = json2array($data))
        $bug and dbug(json2array($data));
      }
@@ -5578,7 +5584,8 @@ $self $cfg[fbhp] rc" : ""));
       $bug and dbug("Methode für Fritz!OS 4.80+");
       out(($data = request('POST',"/cgi-bin/webcm",http_build_query(array(
 	'sid' => $sid,
-	'connection0:settings/cmd_disconnect' => "")))) ? "Reconnect Anfrage gesendet" : errmsg(0,'request'));
+	'connection0:settings/cmd_disconnect' => ""))))
+	? "Reconnect Anfrage gesendet" : errmsg(0,'request'));
      }
      else
       out(errmsg("64:Die Firmware unterstützt die Funktion leider nicht!"));
