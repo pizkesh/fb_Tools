@@ -5,6 +5,13 @@ fb_tools (c) GNU GPL 2013-2026 by Michael Engelke <https://www.mengelke.de>
  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
  You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>.
 
+V0.50 30.11.2026 (330.464 Bytes)
+ - FIX: Traffic-Mode an Fritz!OS 8.50+ angepasst
+ - Trafficanzeige wird jetzt auch mit SI-Prefix angezeigt
+
+V0.49 23.11.2026 (328.949 Bytes)
+ - BUG: Die Wahlhilfe und der Import von Fritz!Box-Konfigdateien hatten die Parameter an die Fritz!Box doppelt entwertet (Danke an: Alexander W.)
+
 V0.48 10.10.2026 (328.900 Bytes)
  - BUG: Wenn in set für Lampen unsinnige Werte übergeben wurden, führte dies zum PHP-Fehler
  - BUG: ZIP-Archive wurden fehlerhaft erstellt, wenn das Dateidatum vor 1980 war

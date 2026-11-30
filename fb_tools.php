@@ -5,7 +5,7 @@
 	This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 	You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>. */
-if($ver = "fb_tools 0.49 (c) GPL 23.11.2026 by Michael Engelke <https://mengelke.de/.dg>") {
+if($ver = "fb_tools 0.50 (c) GPL 30.11.2026 by Michael Engelke <https://mengelke.de/.dg>") {
  if(!(isset($cfg) and is_array($cfg)))	// Testen ob $cfg existiert und ein array ist
   $cfg = array();			// Config-Variable anlegen
  foreach(array(				// Vorkonfiguration einzeln durchgehen
@@ -132,6 +132,12 @@ function char($a) {					// Erstellt einfache Zeichenfolgen [PurePHP]
  else
   $c = preg_replace_callback('/(\w)-?(\w)/',__FUNCTION__,$a);
  return $c;
+}
+function sipf($num,$dec=2,$sep=".") {			// Erstellt ein Prefix im Internationalen Einheitensystem [PurePHP]
+ for($c = ' KMGTPEZYRQ', $d = 0; $d < strlen($c); $d++, $num /= 1024)
+  if($num < 1e3)
+   break;
+ return number_format($num,$dec,$sep)." ".$c[$d];
 }
 function str_ftime($data,$time=false,$mic=0,$last=0) {	// Ersatz für strftime [PurePHP - Nicht ganz]
  global $cfg;
@@ -843,7 +849,7 @@ function otpauth($key,$rep=1,$time=0,$digit=6,$sec=30) {// OTP-Token Generieren 
  if(function_exists('hash_hmac') or init(5,'hashtool')) {
   $time = floor($time / $sec);	// Zeit auf $sec Sekunden runden
   while($rep--) {
-   $hash = hash_hmac('sha1',str_pad(pack('N*',$time),8,"\0",STR_PAD_LEFT),unBase(strtoupper($key),'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'),true); // Hash aus Zeit und Secret berechnen
+   $hash = hash_hmac('sha1',str_pad(pack('N*',$time),8,"\0",STR_PAD_LEFT),unBase(strtoupper($key),char('AZ27')),true); // Hash aus Zeit und Secret berechnen
    $hash = unpack('N',substr($hash,ord(substr($hash,-1)) & 15, 4));			// Hash auf 32 Bits reduzieren
    $otp[$time++*$sec] = str_pad(($hash[1] & (1 << 31) - 1) % 1e6,$digit,0,STR_PAD_LEFT);// fertigen Code ausgeben
   }
@@ -2379,7 +2385,6 @@ function getuptime($sid=0) {				// Betriebszeit ermitteln
  $bug and dbug("Ermittle UpTime für OS:".($cfg['fiwa']/100));
  if(!$sid)
   $sid = $cfg['sid'];
-# $sid = (!is_bool($sid)) ? "&sid=$sid" : ''; // Veraltet
  if($cfg['fiwa'] >= 650 and $data = request('POST','/data.lua',http_build_query(array(
 	'xhr' => 1,
 	'lang' => 'de',
@@ -2415,7 +2420,6 @@ function dial($dial,$fon=false,$sid=0,$tfa=0) {		// Wahlhilfe
  global $cfg,$bug;
  if(!$sid)
   $sid = $cfg['sid'];
-# $sid = (!is_bool($sid)) ? "&sid=$sid" : ''; // Veraltet
  if(preg_match('/^\$
 	(?:((wlan|capi(?:-?over-?tcp)?|call(?:monitor|forward|through)|dtrace|fax(?:weiche|switch)?|busy(?:-?on-?busy)?|noise(?:reduction)?)
 	|(telnetd?|mwi|recall))[\s_-]?(on|off|an|aus)
@@ -3096,7 +3100,6 @@ function getevent($filter='aus',$sid=0) {		// Ereignisse abrufen
  $bug and dbug("Hole Ereignisse (Filter: {$filters[$filter]})");
  if(!$sid)
   $sid = $cfg['sid'];
-# $sid = (!is_bool($sid)) ? "&sid=$sid" : '';	// Veraltet
  if($cfg['fiwa'] < 500)
   $data = request('POST-array','/cgi-bin/webcm',http_build_query(array(
 	'getpage' => '../html/de/system/ppSyslog.html',
@@ -3287,13 +3290,13 @@ function gettraffic($sid=0) {				// Traffic-Zähler als array auslesen
    }
   }
  }
- elseif($cfg['fiwa'] >= 724 and $rp = request('POST','/data.lua',http_build_query(array(
+ elseif($cfg['fiwa'] >= 724 and $cfg['fiwa'] < 840 and $rp = request('POST','/data.lua',http_build_query(array(
 	'xhr' => 1,
 	'sid' => $sid,
 	'lang' => 'de',
 	'no_sidrenew' => '',
-	'page' => 'netCnt'))) and preg_match_all('!<tr[^>]*>\s*<td[^>]*>[^<>\n]+</td>\s*(?:<td[^>]*>[\d:\s]+</td>\s*)+</tr>!x',$rp,$m) and preg_match_all('/"(\w+)":\{((?:"\w+":"\d+",?)+)\}/sx',$rp,$n)) {	// OS 7.24+
-  $bug and dbug("für OS 7.24+");
+	'page' => 'netCnt'))) and preg_match_all('!<tr[^>]*>\s*<td[^>]*>[^<>\n]+</td>\s*(?:<td[^>]*>[\d:\s]+</td>\s*)+</tr>!x',$rp,$m) and preg_match_all('/"(\w+)":\{((?:"\w+":"\d+",?)+)\}/sx',$rp,$n)) {	// OS 7.24-8.25
+  $bug and dbug("für OS 7.24-8.25");
   foreach($m[0] as $var)
    if(preg_match('!<tr id="ui(\w+)">\s*(?:<td[^>]*>(?:(\d+):)?([\w\s]+)</td>\s*){2}(?:<td[^>]*>([\s\d]+)</td>\s*){4}!',$var,$v)) {
     $out[$v[1]]['time'] = $v[2] * 60 + $v[3];
@@ -3318,12 +3321,30 @@ function gettraffic($sid=0) {				// Traffic-Zähler als array auslesen
     $out['Counter']['maxtime'] = intval($v[5]) * 60;
    }
  }
- else {
+ elseif($cfg['fiwa'] >= 840 and $rp = request('GET','/api/v0/generic/multi?ui=budget,inetstat','',array('Authorization' => "AVM-SID $sid"))
+	and preg_match('/^\{.*\}$/',$rp) and $data = json2array($rp)) {	// OS 8.50+
+  $bug and dbug("für OS 8.50+");
+  if(isset($data['inetstat']) and isset($data['inetstat']['result']))
+   foreach($data['inetstat']['result'] as $key => $var)
+    if(is_array($var)) {
+     $out[$key]['connect'] = $var[0]['OutgoingCalls'];
+     $out[$key]['time'] = $var[0]['PhyConnTimeOutgoing'] / 60;
+     $out[$key]['sum'] = $out[$key]['in'] = $var[0]['BytesReceivedHigh'] * pow(2,32) + $var[0]['BytesReceivedLow'];
+     $out[$key]['sum'] += $out[$key]['out'] = $var[0]['BytesSentHigh'] * pow(2,32) + $var[0]['BytesSentLow'];
+    }
+  if(isset($data['budget']) and isset($data['budget']['result']) and isset($out['ThisMonth']))
+   $out['Counter'] = ($var = $data['budget']['result']['budget_connection_time'])
+	? array('time' => $out['ThisMonth']['time'],
+		'maxtime' => $var / 60)
+	: array('sum' => $out['ThisMonth']['sum'],
+		'max' => $data['budget']['result']['budget_volume_high'] * pow(2,32) + $data['budget']['result']['budget_volume_low']);
+ }
+ else {	// Fail
   $bug and dbug("- fehlgeschlagen");
   $out = errmsg("8:Traffic konnte nicht ermittelt werden",__FUNCTION__);
  }
- if($out) {
-  foreach($out as $key => $var)				// Strings in INT Convertieren
+ if($out) {					// Strings in INT Convertieren
+  foreach($out as $key => $var)
    if(is_array($var))
     foreach($var as $k => $v)
      if(is_string($v) and is_numeric($v))
@@ -4788,14 +4809,14 @@ $self $cfg[fbhp] mode:anrufliste file:call_%Y-%m-%d.csv -ch -lf" : "")."\n");
      $from = ($var = getArg('from') and $val = strtotime($var) and $val != -1) ? $val : false;
      $to = ($var = getArg('to') and $val = strtotime($var) and $val != -1) ? $val : false;
      $file = ($pfile and strpos($pfile,'%') !== false) ? @$strftime($pfile) : ((!$pfile or ifset($pfile,'/^[:*]$/')) ? false : $pfile);
-     $ftime = getArg('-ft');						// Benutzerdefiniertes Datum-Format
-     if($data = getcall('all')) {					// Anrufliste holen
+     $ftime = getArg('-ft');					// Benutzerdefiniertes Datum-Format
+     if($data = getcall('all')) {				// Anrufliste holen
       $bug and dbug($data,4);
       $count = 0;
       $sep = strtr((!$file) ? '|' : getArg('-cs',0,$data['sep']),array('\t' => "\t"));	// Seperator für CSV-Dateien
       $psep = preg_quote($sep,'/');
       $csv = (!$file or getArg('-ch')) ? preg_replace("/".preg_quote($data['sep'],'/')."/",$sep,$data['csv']) : "";	// CSV-Header
-      $call = array();							// Zeitbereich auswählen
+      $call = array();						// Zeitbereich auswählen
       foreach($data['call'] as $time => $var)
        if((!$from or $time >= $from) and (!$to or $time <= $to)) {
         if($ftime)
@@ -4804,15 +4825,15 @@ $self $cfg[fbhp] mode:anrufliste file:call_%Y-%m-%d.csv -ch -lf" : "")."\n");
         $call[$time] = implode($sep,$var);
        }
       $bug and dbug(count($call).((count($call) != count($data['call'])) ? "/".count($data['call']) : "")." Anruf(e) wurden ausgelesen");
-      if(!$file)							// Anrufliste auf den Bildschirm ausgeben
+      if(!$file)						// Anrufliste auf den Bildschirm ausgeben
        out("{{{tt}".utf8(preg_replace('/^.*sep=.*\r?\n/','',$csv).implode("\n",$call))."}}");
-      elseif(ifset($file,'/\.json(\.(gz|bz(ip)?2?|zip))?$/i')) {	// Anrufliste als JSON-Datei schreiben
+      elseif(ifset($file,'/\.json(\.(gz|bz(ip)?2?|zip))?$/i')) {// Anrufliste als JSON-Datei schreiben
        $bug and dbug("Anrufliste als JSON-Datei speichern");
-       file_contents($file,array2json($data,1));			// Komplette Liste Speichern
+       file_contents($file,array2json($data,1));		// Komplette Liste Speichern
       }
-      else {								// CSV-Datei speichern
+      else {							// CSV-Datei speichern
        $preg = "/((?:[0-4]|fail|in|ring|drop|out)$psep((0[1-9]|[12]\d|3[10])\.(0[1-9]|1[0-2])\.(?:20)?(\d\d)\s+([\d:]+)|[\w .:\/+-]+)($psep(.*?)){4,5})\s*$/";
-       if(getArg('-lf')) {						// Logmodus
+       if(getArg('-lf')) {					// Logmodus
         $bug and dbug("Anrufliste im Logfile-Modus speichern");
         $last = -1;
         foreach($call as $key => $var) {
@@ -4824,15 +4845,15 @@ $self $cfg[fbhp] mode:anrufliste file:call_%Y-%m-%d.csv -ch -lf" : "")."\n");
            $date = strtotime($m[3] ? "20$m[5]-$m[4]-$m[3] $m[6]" : $m[2]);
          }
          elseif($csv)
-          file_contents($file,$csv);					// CSV-Header anlegen
-         if(intval($key) > $date or intval($key) == $last) {		// or intval($key) == $date and $var != $val[1]
-          file_contents($file,"$var\r\n",8);				// Anruf speichern
+          file_contents($file,$csv);				// CSV-Header anlegen
+         if(intval($key) > $date or intval($key) == $last) {	// or intval($key) == $date and $var != $val[1]
+          file_contents($file,"$var\r\n",8);			// Anruf speichern
           $last = intval($key);
           $count++;
          }
         }
        }
-       else {								// Anrufliste normal in Datei speichern
+       else {							// Anrufliste normal in Datei speichern
         if(file_exists($file)) {
          $date = 0;
          if($data = file_contents($file,-256) and preg_match($preg,$data,$m))
@@ -4841,10 +4862,10 @@ $self $cfg[fbhp] mode:anrufliste file:call_%Y-%m-%d.csv -ch -lf" : "")."\n");
           if(intval($key) <= $date)
            unset($call[$key]);
          if($call)
-          file_contents($file,implode("\r\n",$call)."\r\n",8);		// Anruf speichern
+          file_contents($file,implode("\r\n",$call)."\r\n",8);	// Anruf speichern
         }
         else
-         file_contents($file,$csv.implode("\r\n",$call)."\r\n");	// Anruf speichern
+         file_contents($file,$csv.implode("\r\n",$call)."\r\n");// Anruf speichern
         $count = count($call);
        }
       }
@@ -4856,11 +4877,11 @@ $self $cfg[fbhp] mode:anrufliste file:call_%Y-%m-%d.csv -ch -lf" : "")."\n");
     }
     else
      out(errmsg("8:Benutzer hat nicht das Recht für die Administration"));
-    if(!ifset($cfg['bsid']))						// Abmelden
+    if(!ifset($cfg['bsid']))					// Abmelden
      logout($sid);
    }
    else
-    out(errmsg(0,'login'));						// Login fehlgeschlagen
+    out(errmsg(0,'login'));					// Login fehlgeschlagen
   }
   elseif($val['bi']) {					// Jason/Juis Boxinfo
    if(ifset($cfg['help'])) {
@@ -5501,7 +5522,7 @@ $self $cfg[fbhp] logout -s:0123456789abcdef
 $self logintest -cc:/media/veracrypt1/Fritz!Box/fb_config.json -ps:meinebox
 $self meinebox::$qt/media/veracrypt1/Fritz!Box/fb_config.json$qt logintest
 $self logintest -fb:$qtmeinebox::/media/veracrypt1/Fritz!Box/fb_config.json$qt
-$self https://max:headroom@0123456789abcdef.myfritz.net:12345#ABCDEFGHIJKLMNOPQRSTUVWXYZ234567 logintest -tf -d" : ""));
+$self https://max:headroom@0123456789abcdef.myfritz.net:12345#".char("AZ27")." logintest -tf -d" : ""));
     if(!$cfg['help'] or $cfg['help'] === true)
      $cfg['help'] = -1;
    }
@@ -5782,25 +5803,27 @@ $self $cfg[fbhp] -c:none traffic php://stdout | jq" : ""));
 	'Yesterday' => 'Gestern',
 	'ThisWeek' => 'Diese Woche',
 	'ThisMonth' => 'Dieser Monat',
-	'LastMonth' => 'Letzter Monat') as $key => $var) {
-       $val = $traffic[$key];
-       $out .= "$var| ".number_format($val['connect'],0,',','.')
-	."| ".number_format($val['time'] / 60,0,',','.').":".str_pad($val['time'] % 60,2,0,STR_PAD_LEFT)
-	."| ".number_format($val['out'],0,',','.')
-	."| ".number_format($val['in'],0,',','.')
-	."| ".number_format($val['sum'],0,',','.')
+	'LastMonth' => 'Letzter Monat',
+	'Total' => 'Gesamt') as $key => $var)
+       if(isset($traffic[$key])) {
+        $val = $traffic[$key];
+        $out .= "$var| ".number_format($val['connect'],0,',','.')
+	."| ".number_format($val['time'] / 60,0,',','.').":".str_pad(intval($val['time']) % 60,2,0,STR_PAD_LEFT)
+	."| ".number_format($val['out'],0,',','.').str_pad(sipf($val['out']).'B',10,' ',STR_PAD_LEFT)
+	."| ".number_format($val['in'], 0,',','.').str_pad(sipf($val['in'] ).'B',10,' ',STR_PAD_LEFT)
+	."| ".number_format($val['sum'],0,',','.').str_pad(sipf($val['sum']).'B',10,' ',STR_PAD_LEFT)
 	."\n";
-      }
+       }
       if($out)
        out(textTable(out($out,9)));
       if(isset($traffic['Counter'])) {
        $out = "";
        $val = $traffic['Counter'];
        if(ifset($val['sum']) and ifset($val['max']))
-        $out .= "Daten-Budget| ".number_format($val['sum'],0,',','.')." bytes von ".number_format($val['max'],0,',','.')." bytes\n";
+        $out .= "Daten-Budget| ".number_format($val['sum'],0,',','.')." (".sipf($val['sum'])."B) von ".number_format($val['max'],0,',','.')." (".sipf($val['max'])."B)\n";
        if(ifset($val['time']) and ifset($val['maxtime']))
-        $out .= "Zeit-Budget| ".number_format($val['time'] / 60,0,',','.').":".str_pad($val['time'] % 60,2,0,STR_PAD_LEFT)
-	." von ".number_format($val['maxtime'] / 60,0,',','.').":".str_pad($val['maxtime'] % 60,2,0,STR_PAD_LEFT)."\n";
+        $out .= "Zeit-Budget| ".number_format($val['time'] / 60,0,',','.').":".str_pad(intval($val['time']) % 60,2,0,STR_PAD_LEFT)
+	."h von ".number_format($val['maxtime'] / 60,0,',','.').":".str_pad(intval($val['maxtime']) % 60,2,0,STR_PAD_LEFT)."h\n";
        if($out)
         out("\n".textTable(out($out,9)));
       }
@@ -5897,7 +5920,7 @@ $self $cfg[fbhp] wh ." : ""));
     if((float)phpversion() >= 5.12) {
      if($mac = getArg('maca','/^[\da-f]{2}(?:[:-][\da-f]{2}){5}$/i0') and $a = ifset($cfg['a1st'][0],'/T\w+(?=\s)/')) {
       out($a[0],2);
-      for($a=0, $b=2, $c=str_rot13('fyrrc'), $time = intval(time() / 30), $data = unbase(strtolower($mac),"0123456789abcdef"); $a < 10; $a++) {
+      for($a=0, $b=2, $c=str_rot13('fyrrc'), $time = intval(time() / 30), $data = unbase(strtolower($mac),char("09af")); $a < 10; $a++) {
        call_user_func($c,$a);
        $hash = hash_hmac('SHA1',str_pad(pack('N*',$time + $a),8,"\0",STR_PAD_LEFT),$data,true);
        $var = unpack('N',substr($hash,ord(substr($hash,-1)) & 15, 4));
@@ -6167,7 +6190,7 @@ $self -fb:{$qt}hans:geheim@$cfg[host]$qt konfig export
 $self http://secret@169.254.1.1 Ereignisse -w:80 -c:utf8 -o:file.txt
 $self myfritz komfort AB an tam0
 $self 7500 logintest -d
-$self https://max:headroom@0123456789abcdef.myfritz.net:12345#ABCDEFGHIJKLMNOPQRSTUVWXYZ234567 konfig export-decrypt of:fb.export -d
+$self https://max:headroom@0123456789abcdef.myfritz.net:12345#".char("AZ27")." konfig export-decrypt of:fb.export -d
 $self -fb:192.168.178.1 AnrufListe /var/log/fb_call_%F.log -lf
 $self wahlhilfe $qt**51$qt -fb:fritz.box -un:max -pw:geheim
 $self $cfg[fbhp] led off -pw:secret
